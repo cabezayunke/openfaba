@@ -28,7 +28,7 @@ The work is done in `helpers/`:
 
 - `helpers/auth.js` - Cognito login, the saved login file, token refresh, and the myFaba API client
 - `helpers/disk.js` - where the device is mounted, eject, and the track folders on it
-- `helpers/s3.js` - downloads track files, only from the myFaba S3 bucket
+- `helpers/s3.js` - downloads track files, only from myFaba (its S3 bucket or its download Lambda)
 
 ### Dependencies
 
@@ -221,7 +221,7 @@ Base URL: `https://cms.myfaba.com/api/v1`
 Returns the content linked to the user's account.
 
 #### GET /user/audio
-Returns all audio, with pre-signed S3 download URLs.
+Returns all audio, with download URLs (the S3 bucket, or since late 2026 a Lambda URL with a `token`; both serve `.MKI` files).
 
 Response:
 ```json
