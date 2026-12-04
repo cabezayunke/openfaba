@@ -61,6 +61,10 @@ GET /api/content/characters
 GET /api/content/audio/:characterId
   Response: { data: [...] }  // audio details with download URLs
 
+GET /api/content/:folder/download
+  A zip of MP3s of content on your account (e.g. K0478), downloaded from myFaba and
+  decrypted. 404 for anything myFaba doesn't list for your account.
+
 POST /api/content/register
   Body: { code }
   Response: { success: boolean, message, data }
@@ -137,6 +141,17 @@ DELETE /api/custom/:id/tracks          (needs the box)
 PUT /api/custom/:id/tracks/:number     (needs the box)
   Body: the MP3 file, Content-Type: audio/mpeg, up to 100 MB. :number is 1-99.
   Converted to the box's format (helpers/mki.js) and saved as CPnn.MKI.
+
+GET /api/custom/:id/download           (needs the box)
+  The figure's tracks as a zip of MP3s.
+
+GET /api/custom/backup                 (needs the box)
+  One zip: openfaba-custom.json (the names) and K5000/01.mp3, K5000/02.mp3…
+
+POST /api/custom/restore               (needs the box)
+  Body: a backup zip, Content-Type: application/zip, up to 1 GB.
+  Response: { restored: [{ id, name, trackCount }], skipped: [{ id, name, reason }] }
+  Figures go back under their old IDs; an ID already used on the box is skipped.
 
 GET /api/custom/:id/tracks/:number     (needs the box)
   The track decrypted back to MP3, for playback.

@@ -98,6 +98,12 @@
         <button type="submit" class="btn-primary">Create figure</button>
       </form>
       <input type="file" id="custom-add-files" accept=".mp3,audio/mpeg" multiple hidden onchange="addCustomTracks(event)">
+      <div class="custom-backup">
+        <button type="button" class="btn-secondary" onclick="backUpCustomFigures()">Back up all</button>
+        <button type="button" class="btn-secondary" onclick="pickBackupToRestore()">Restore a backup</button>
+        <span class="custom-help">One zip with every custom figure's MP3s and names. Restoring puts them back under the same IDs, so their NFC tags keep working.</span>
+      </div>
+      <input type="file" id="custom-restore-file" accept=".zip,application/zip" hidden onchange="restoreCustomFigures(event)">
     </div>
 
     <!-- Faba Status Card -->

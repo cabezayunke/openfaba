@@ -60,3 +60,12 @@ export function downloadFile(url, destPath) {
     request.on('error', reject);
   });
 }
+
+// The file at `url` in memory, for the MP3 downloads. Redirects are refused: they
+// could lead off the allowed hosts.
+export async function fetchTrack(url) {
+  checkDownloadUrl(url);
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5 * 60 * 1000) });
+  if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+}
