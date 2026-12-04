@@ -800,6 +800,10 @@ select:focus {
 }
 
 /* Custom figures */
+.custom-new-button {
+  margin-top: 14px;
+}
+
 .custom-backup {
   display: flex;
   flex-wrap: wrap;
@@ -832,18 +836,7 @@ select:focus {
   font-size: 0.7rem;
 }
 
-.custom-new {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.custom-new input[type="text"] {
-  flex: 1 1 200px;
-}
-
-/* Track order lists: the new figure's MP3s, and a figure's tracks when reordering */
+/* Track order lists: the tracks to add in the tracks modal, and a figure's tracks when reordering */
 .track-order {
   flex-basis: 100%;
   margin: 10px 0 0;
@@ -870,6 +863,63 @@ select:focus {
 
 .track-order-editor {
   margin-top: 10px;
+}
+
+/* Tracks modal: name, drop zone, YouTube link, the list to add */
+.tracks-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drop-zone {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s;
+}
+
+.drop-zone.dragging {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.youtube-row {
+  display: flex;
+  gap: 8px;
+}
+
+.youtube-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.youtube-note {
+  margin: -6px 0 0;
+  font-size: 0.72rem;
+}
+
+.track-order li.loading .track-order-name {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.tracks-actions {
+  justify-content: flex-end;
+  display: flex;
+  gap: 8px;
+}
+
+.tracks-modal .btn-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Search and language filter above the device folder list */

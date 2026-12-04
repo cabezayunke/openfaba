@@ -121,7 +121,7 @@ describe('custom figures', () => {
   it('passes the figure ID unchanged to the handlers and runs nothing else', () => {
     const { window } = dom;
     const calls = [];
-    for (const name of ['pickCustomTracks', 'renameCustomFigure', 'deleteCustomFigure', 'togglePlay']) {
+    for (const name of ['openTracksModal', 'renameCustomFigure', 'deleteCustomFigure', 'togglePlay']) {
       window[name] = (...args) => calls.push([name, ...args]);
     }
 
@@ -129,7 +129,7 @@ describe('custom figures', () => {
 
     expect(calls).toEqual([
       ['togglePlay', 'K5000'],
-      ['pickCustomTracks', '5000'],
+      ['openTracksModal', '5000'],
       ['renameCustomFigure', '5000'],
       ['deleteCustomFigure', '5000'],
     ]);

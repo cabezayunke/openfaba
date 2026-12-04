@@ -451,9 +451,11 @@ function finishProgress(step, title, detail) {
   close.focus();
 }
 
-// Escape closes the overlay once it can be closed.
+// Escape closes the overlay once it can be closed, and the tracks modal.
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !document.getElementById('progress-close').classList.contains('hidden')) hideProgress();
+  if (event.key !== 'Escape') return;
+  if (!document.getElementById('progress-close').classList.contains('hidden')) hideProgress();
+  else if (!document.getElementById('tracks-modal').classList.contains('hidden')) closeTracksModal();
 });
 
 function hideProgress() {
@@ -807,10 +809,9 @@ setTimeout(pollFabaStatus, 5000);
 // Custom figures
 const customNames = () => Object.fromEntries(customFigures.map(f => [f.folder, { title: f.name }]));
 const byFileName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
-let addTracksTo = null; // the figure the hidden file picker adds tracks to
-let newFigureFiles = []; // the MP3s picked for a new figure, in the order they will play
+let tracksModalFigure = null; // the figure the tracks modal adds to, or null for a new one
 let orderingFigure = null; // the ID of the figure whose track order is being edited
-const trackOrders = {}; // order list key -> [{ label, value }], in the order shown
+const trackOrders = {}; // order list key -> [{ label, value, loading? }], in the order shown
 
 async function loadCustomFigures() {
   const grid = document.getElementById('custom-grid');
@@ -866,7 +867,7 @@ function renderCustomFigures() {
           <button class="btn-player-nav" onclick="nextTrack(${folderArg})">&rsaquo;</button>
         </div>` : ''}
         <div class="actions">
-          ${iconButton('list-plus', 'Add tracks', `pickCustomTracks(${idArg})`, 'btn-sync')}
+          ${iconButton('list-plus', 'Add tracks', `openTracksModal(${idArg})`, 'btn-sync')}
           ${f.trackCount > 1 ? iconButton('arrow-up-down', 'Order tracks', `editTrackOrder(${idArg})`) : ''}
           ${iconButton('pencil', 'Rename', `renameCustomFigure(${idArg})`)}
           ${f.trackCount > 0 ? iconButton('download', 'Download as MP3', `downloadZip(${jsArg(`/api/custom/${f.id}/download`)}, ${jsArg(f.name)})`) : ''}
@@ -891,13 +892,17 @@ function renderTrackOrder(key, focus) {
   if (!list) return;
   const items = trackOrders[key];
   const keyArg = jsArg(key);
+  // Only the tracks modal can remove tracks: the others list what is already on the box.
+  const removable = key === 'modal';
   list.innerHTML = items.map((item, i) => `
-    <li>
+    <li${item.loading ? ' class="loading"' : ''}>
       <span class="track-order-name">${escapeHtml(item.label)}</span>
       <button type="button" class="btn-player-nav" onclick="moveTrack(${keyArg}, ${i}, -1)" aria-label="Move ${escapeHtml(item.label)} up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
       <button type="button" class="btn-player-nav" onclick="moveTrack(${keyArg}, ${i}, 1)" aria-label="Move ${escapeHtml(item.label)} down" ${i === items.length - 1 ? 'disabled' : ''}>&darr;</button>
+      ${removable ? `<button type="button" class="btn-player-nav" onclick="removeTrack(${i})" aria-label="Remove ${escapeHtml(item.label)}"><svg class="icon" aria-hidden="true"><use href="icons.svg#x"></use></svg></button>` : ''}
     </li>
   `).join('');
+  if (removable) updateTracksModal();
   // Keep the keyboard on the track that moved, so it can be moved again.
   if (focus) list.children[focus.index]?.querySelectorAll('button')[focus.delta < 0 ? 0 : 1]?.focus();
 }
@@ -912,12 +917,107 @@ function moveTrack(key, index, delta) {
 }
 
 const trackLabel = (name) => name.replace(/\.mp3$/i, '');
+const isMp3 = (file) => file.type === 'audio/mpeg' || /\.mp3$/i.test(file.name);
 
-function pickNewFigureFiles(event) {
-  newFigureFiles = [...event.target.files].sort(byFileName);
-  trackOrders.new = newFigureFiles.map((file, i) => ({ label: trackLabel(file.name), value: i }));
-  document.getElementById('order-new').hidden = newFigureFiles.length < 2;
-  renderTrackOrder('new');
+// The tracks modal: MP3 files (picked or dropped) and YouTube links, put in order,
+// then saved as a new figure or added after an existing figure's tracks.
+function openTracksModal(id) {
+  if (!fabaConnected) return alert('Connect the FABA first!');
+  tracksModalFigure = id ? customFigures.find(f => f.id === id) : null;
+  trackOrders.modal = [];
+  document.getElementById('tracks-title').textContent = tracksModalFigure ? `Add tracks to "${tracksModalFigure.name}"` : 'New figure';
+  const name = document.getElementById('tracks-name');
+  name.value = '';
+  name.hidden = !!tracksModalFigure;
+  name.required = !tracksModalFigure;
+  document.getElementById('tracks-youtube').value = '';
+  renderTrackOrder('modal');
+  document.getElementById('tracks-modal').classList.remove('hidden');
+  (tracksModalFigure ? document.querySelector('#drop-zone button') : name).focus();
+}
+
+function closeTracksModal() {
+  document.getElementById('tracks-modal').classList.add('hidden');
+  trackOrders.modal = [];
+}
+
+function updateTracksModal() {
+  const items = trackOrders.modal;
+  const loading = items.some(item => item.loading);
+  const save = document.getElementById('tracks-save');
+  document.getElementById('tracks-empty').hidden = items.length > 0;
+  save.disabled = items.length === 0 || loading;
+  save.textContent = loading ? 'Downloading…' : tracksModalFigure ? `Add ${items.length} track${items.length === 1 ? '' : 's'}` : 'Create figure';
+}
+
+function removeTrack(index) {
+  trackOrders.modal.splice(index, 1);
+  renderTrackOrder('modal');
+}
+
+// New files go after the ones already listed, in natural file name order.
+function addTrackFiles(files) {
+  const mp3s = [...files].filter(isMp3).sort(byFileName);
+  const skipped = files.length - mp3s.length;
+  trackOrders.modal.push(...mp3s.map(file => ({ label: trackLabel(file.name), value: file })));
+  renderTrackOrder('modal');
+  if (skipped > 0) alert(`${skipped} file${skipped === 1 ? ' is' : 's are'} not MP3 and ${skipped === 1 ? 'was' : 'were'} left out.`);
+}
+
+function pickTracks(event) {
+  addTrackFiles([...event.target.files]);
+  event.target.value = '';
+}
+
+function dragOverTracks(event) {
+  event.preventDefault();
+  document.getElementById('drop-zone').classList.add('dragging');
+}
+
+function dragLeaveTracks() {
+  document.getElementById('drop-zone').classList.remove('dragging');
+}
+
+function dropTracks(event) {
+  event.preventDefault();
+  dragLeaveTracks();
+  addTrackFiles([...(event.dataTransfer?.files ?? [])]);
+}
+
+// Downloads the video's audio on the server; the track shows as downloading meanwhile.
+async function addYouTubeTrack() {
+  const input = document.getElementById('tracks-youtube');
+  const url = input.value.trim();
+  if (!url) return;
+  input.value = '';
+  const item = { label: `Downloading ${url}…`, loading: true };
+  trackOrders.modal.push(item);
+  renderTrackOrder('modal');
+  try {
+    const res = await fetch('/api/youtube', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+    const title = decodeURIComponent(res.headers.get('X-Track-Title') || 'YouTube');
+    item.label = title;
+    item.value = new File([await res.blob()], `${title}.mp3`, { type: 'audio/mpeg' });
+    item.loading = false;
+  } catch (e) {
+    const index = trackOrders.modal.indexOf(item);
+    if (index >= 0) trackOrders.modal.splice(index, 1);
+    alert(`Couldn't add ${url}: ${e.message}`);
+  }
+  if (trackOrders.modal) renderTrackOrder('modal');
+}
+
+function saveTracksModal(event) {
+  event.preventDefault();
+  const files = trackOrders.modal.map(item => item.value);
+  const existing = tracksModalFigure;
+  const name = document.getElementById('tracks-name').value;
+  closeTracksModal();
+  return changeCustomFigures(async () => {
+    const figure = existing ?? (await customRequest('POST', '/api/custom', { name }));
+    await uploadCustomTracks(figure, files, existing ? (existing.trackCount || 0) + 1 : 1);
+  });
 }
 
 function editTrackOrder(id) {
@@ -1059,36 +1159,6 @@ async function changeCustomFigures(change) {
   }
   await loadCustomFigures();
   checkFabaStatus();
-}
-
-function createCustomFigure(event) {
-  event.preventDefault();
-  const nameInput = document.getElementById('custom-name');
-  const filesInput = document.getElementById('custom-files');
-  // A browser can keep the picked files across a reload without telling the page.
-  if (!trackOrders.new || trackOrders.new.length !== filesInput.files.length) pickNewFigureFiles({ target: filesInput });
-  return changeCustomFigures(async () => {
-    const figure = await customRequest('POST', '/api/custom', { name: nameInput.value });
-    await uploadCustomTracks(figure, trackOrders.new.map(item => newFigureFiles[item.value]), 1);
-    nameInput.value = '';
-    filesInput.value = '';
-    newFigureFiles = [];
-    trackOrders.new = [];
-    document.getElementById('order-new').hidden = true;
-  });
-}
-
-function pickCustomTracks(id) {
-  addTracksTo = customFigures.find(f => f.id === id);
-  document.getElementById('custom-add-files').click();
-}
-
-function addCustomTracks(event) {
-  const figure = addTracksTo;
-  const files = [...event.target.files];
-  event.target.value = '';
-  if (!figure || files.length === 0) return;
-  return changeCustomFigures(() => uploadCustomTracks(figure, files.sort(byFileName), (figure.trackCount || 0) + 1));
 }
 
 async function renameCustomFigure(id) {
