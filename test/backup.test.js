@@ -89,7 +89,9 @@ it('skips figures that are not custom ones or whose tracks are not MP3s, and res
   const backup = zip([
     {
       name: 'openfaba-custom.json',
-      data: Buffer.from(JSON.stringify({ figures: { '0010': { name: 'Official' }, 5000: { name: 'Broken' }, 5001: { name: 'Fine' } } })),
+      data: Buffer.from(
+        JSON.stringify({ figures: { '0010': { name: 'Official' }, '(': { name: 'Bad ID' }, 5000: { name: 'Broken' }, 5001: { name: 'Fine' } } }),
+      ),
     },
     { name: 'K0010/01.mp3', data: mp3(1) },
     { name: 'K5000/01.mp3', data: Buffer.from('not audio') },
@@ -103,10 +105,11 @@ it('skips figures that are not custom ones or whose tracks are not MP3s, and res
     restored: [{ id: '5001', name: 'Fine', trackCount: 2 }],
     skipped: expect.arrayContaining([
       { id: '0010', name: 'Official', reason: 'Not a valid custom figure' },
+      { id: '(', name: 'Bad ID', reason: 'Not a valid custom figure' },
       { id: '5000', name: 'Broken', reason: 'Not an MP3 file' },
     ]),
   });
-  expect(res.body.skipped).toHaveLength(2);
+  expect(res.body.skipped).toHaveLength(3);
   expect(readdirSync(process.env.FABA_MOUNT).sort()).toEqual(['K5001']);
   expect(stripTags(decrypt(readFileSync(join(process.env.FABA_MOUNT, 'K5001', 'CP02.MKI'))))).toEqual(mp3(10));
 });

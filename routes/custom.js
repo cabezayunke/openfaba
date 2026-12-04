@@ -138,13 +138,18 @@ router.post(
     const skipped = [];
     for (const [id, figure] of Object.entries(figures)) {
       const name = cleanName(figure?.name);
+      // The ID is checked first: it goes into the pattern below.
+      if (!isCustomId(id) || !isValidName(name)) {
+        skipped.push({ id, name, reason: 'Not a valid custom figure' });
+        continue;
+      }
       const pattern = new RegExp(`^${folderOf(id)}/(\\d+)\\.mp3$`, 'i');
       const tracks = files
         .map((f) => ({ ...f, number: Number(f.name.match(pattern)?.[1]) }))
         .filter((f) => f.number)
         .sort((a, b) => a.number - b.number);
-      if (!isCustomId(id) || !isValidName(name) || tracks.length > 99) {
-        skipped.push({ id, name, reason: 'Not a valid custom figure' });
+      if (tracks.length > 99) {
+        skipped.push({ id, name, reason: 'More than 99 tracks' });
         continue;
       }
       let fabaTracks;

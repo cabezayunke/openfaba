@@ -40,6 +40,17 @@ it('reads compressed zips made by other tools, without their folder entries', ()
   expect(unzip(readFileSync(file))).toEqual([{ name: 'K5000/01.mp3', data: Buffer.from('abc'.repeat(1000)) }]);
 });
 
+it('refuses to unpack more than a file says it holds', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'openfaba-zip-')), 'a.zip');
+  const script = 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.writestr("big.mp3", b"0" * 100000); z.close()';
+  execFileSync('python3', ['-c', script, file]);
+  const bomb = readFileSync(file);
+  const directoryAt = bomb.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  bomb.writeUInt32LE(10, directoryAt + 24); // claims 10 bytes
+
+  expect(() => unzip(bomb)).toThrow(/Cannot create a Buffer larger than|maxOutputLength|larger than/);
+});
+
 it('refuses a file that is not a zip, and a damaged one', () => {
   expect(() => unzip(Buffer.from('hello'))).toThrow('Not a zip file');
   const damaged = zip([FILES[1]]);

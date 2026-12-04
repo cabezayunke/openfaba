@@ -80,6 +80,7 @@ export function unzip(buffer) {
     const method = buffer.readUInt16LE(at + 10);
     const crc = buffer.readUInt32LE(at + 16);
     const size = buffer.readUInt32LE(at + 20);
+    const unpackedSize = buffer.readUInt32LE(at + 24);
     const nameLength = buffer.readUInt16LE(at + 28);
     const extraLength = buffer.readUInt16LE(at + 30);
     const commentLength = buffer.readUInt16LE(at + 32);
@@ -92,7 +93,8 @@ export function unzip(buffer) {
     const raw = buffer.subarray(dataAt, dataAt + size);
     let data;
     if (method === STORED) data = raw;
-    else if (method === DEFLATED) data = inflateRawSync(raw);
+    // Never unpacks more than the zip says the file holds: a tiny zip can't fill the memory.
+    else if (method === DEFLATED) data = inflateRawSync(raw, { maxOutputLength: Math.max(unpackedSize, 1) });
     else throw new Error(`${name}: unsupported compression`);
     if (crc32(data) !== crc) throw new Error(`${name}: damaged`);
     files.push({ name, data });
