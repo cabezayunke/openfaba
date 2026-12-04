@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,57 +15,57 @@
     <div class="header-wrapper">
       <header>
         <h1>FABA Sync</h1>
-        <p>Gestisci i contenuti del tuo FABA</p>
+        <p>Manage the content on your FABA</p>
         <div class="status-bar">
           <div class="status-item">
             <span class="status-dot" id="faba-status-dot"></span>
-            <span id="faba-status-text">Controllo FABA...</span>
+            <span id="faba-status-text">Checking FABA...</span>
           </div>
           <div class="status-item" id="auth-status-item">
             <span class="status-dot" id="auth-status-dot"></span>
-            <span id="auth-status-text">Non connesso</span>
+            <span id="auth-status-text">Not logged in</span>
           </div>
         </div>
       </header>
-      <button type="button" class="logout-btn hidden" id="logout-btn" onclick="logout()">Esci</button>
+      <button type="button" class="logout-btn hidden" id="logout-btn" onclick="logout()">Log out</button>
     </div>
 
     <!-- Login Card -->
     <div class="card" id="login-card">
-      <h2>Accedi al tuo account FABA</h2>
+      <h2>Log in to your FABA account</h2>
       <div id="login-error" class="error-msg hidden"></div>
       <form class="login-form" onsubmit="login(event)">
         <input type="email" id="email" placeholder="Email" required>
         <input type="password" id="password" placeholder="Password" required>
-        <button type="submit" class="btn-primary">Accedi</button>
+        <button type="submit" class="btn-primary">Log in</button>
       </form>
     </div>
 
     <!-- Main Content Card -->
     <div class="card hidden" id="content-card">
-      <h2>I tuoi contenuti</h2>
+      <h2>Your content</h2>
       <div id="content-error" class="error-msg hidden"></div>
       <div class="content-grid" id="content-grid">
-        <p>Caricamento...</p>
+        <p>Loading...</p>
       </div>
       <button type="button" class="add-content-btn" onclick="openQrScanner()">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
           <rect x="3" y="14" width="7" height="7"/><path d="M14 14h7v7"/>
         </svg>
-        Aggiungi nuovo contenuto
+        Add new content
       </button>
     </div>
 
     <!-- QR Scanner Modal -->
     <div class="qr-modal hidden" id="qr-modal">
       <div class="qr-modal-content">
-        <h2>Aggiungi contenuto</h2>
-        <p style="color: var(--text-muted); margin-bottom: 14px; font-size: 0.85rem; font-weight: 500;">Scansiona il QR code sulla figurina o inserisci il codice manualmente.</p>
+        <h2>Add content</h2>
+        <p style="color: var(--text-muted); margin-bottom: 14px; font-size: 0.85rem; font-weight: 500;">Scan the QR code on the figurine or enter the code by hand.</p>
 
         <div class="qr-tabs">
-          <button type="button" class="qr-tab active" id="tab-camera" onclick="switchQrTab('camera')">Fotocamera</button>
-          <button type="button" class="qr-tab" id="tab-manual" onclick="switchQrTab('manual')">Codice manuale</button>
+          <button type="button" class="qr-tab active" id="tab-camera" onclick="switchQrTab('camera')">Camera</button>
+          <button type="button" class="qr-tab" id="tab-manual" onclick="switchQrTab('manual')">Enter code</button>
         </div>
 
         <div id="qr-camera-section">
@@ -74,15 +74,15 @@
 
         <div id="qr-manual-section" class="hidden">
           <div class="manual-input">
-            <input type="text" id="manual-code" placeholder="Es: ABC123XYZ" maxlength="20">
+            <input type="text" id="manual-code" placeholder="e.g. ABC123XYZ" maxlength="20">
           </div>
         </div>
 
         <div id="qr-result" class="qr-result hidden"></div>
 
         <div class="qr-actions">
-          <button type="button" class="btn-secondary" onclick="closeQrScanner()">Annulla</button>
-          <button type="button" class="btn-primary" id="qr-submit-btn" onclick="submitManualCode()">Registra codice</button>
+          <button type="button" class="btn-secondary" onclick="closeQrScanner()">Cancel</button>
+          <button type="button" class="btn-primary" id="qr-submit-btn" onclick="submitManualCode()">Register code</button>
         </div>
       </div>
     </div>
@@ -91,18 +91,18 @@
     <div class="card" id="faba-card">
       <h2>FABA Device</h2>
       <div id="faba-disconnected">
-        <p style="color: var(--text-muted); font-size: 0.88rem;">Collega il tuo FABA via USB per iniziare la sincronizzazione.</p>
+        <p style="color: var(--text-muted); font-size: 0.88rem;">Connect your FABA over USB to start syncing.</p>
       </div>
       <div id="faba-connected" class="hidden">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-          <p style="font-weight: 600; color: var(--teal); font-size: 0.88rem;">FABA collegato e pronto!</p>
+          <p style="font-weight: 600; color: var(--teal); font-size: 0.88rem;">FABA connected and ready!</p>
           <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn-secondary" onclick="checkFabaStatus()" style="padding: 5px 12px; font-size: 0.75rem;">Aggiorna</button>
-            <button type="button" class="btn-danger" onclick="ejectFaba()" style="padding: 5px 12px; font-size: 0.75rem;">Espelli</button>
+            <button type="button" class="btn-secondary" onclick="checkFabaStatus()" style="padding: 5px 12px; font-size: 0.75rem;">Refresh</button>
+            <button type="button" class="btn-danger" onclick="ejectFaba()" style="padding: 5px 12px; font-size: 0.75rem;">Eject</button>
           </div>
         </div>
         <div class="faba-contents">
-          <h3>Contenuti sul dispositivo</h3>
+          <h3>Content on the device</h3>
           <div class="faba-folders" id="faba-folders"></div>
         </div>
       </div>
@@ -113,8 +113,8 @@
   <div class="progress-overlay hidden" id="progress-overlay">
     <div class="progress-card">
       <div class="spinner" id="progress-spinner"></div>
-      <span class="progress-status prepare" id="progress-status">Preparazione</span>
-      <h3 id="progress-title">Sincronizzazione...</h3>
+      <span class="progress-status prepare" id="progress-status">Preparing</span>
+      <h3 id="progress-title">Syncing...</h3>
       <p class="progress-step" id="progress-step"></p>
       <div class="progress-bar-container">
         <div class="progress-bar" id="progress-bar" style="width: 0%"></div>

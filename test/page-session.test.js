@@ -44,7 +44,7 @@ it('shows the login form again when the session has ended', async () => {
     await waitFor(() => !loggedIn && !document.getElementById('login-card').classList.contains('hidden'));
 
     expect(document.getElementById('content-card').classList.contains('hidden')).toBe(true);
-    expect(document.getElementById('content-grid').textContent).not.toContain('Nessun contenuto');
+    expect(document.getElementById('content-grid').textContent).not.toContain('No content found');
     expect(scriptErrors).toEqual([]);
   } finally {
     dom.window.close();

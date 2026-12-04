@@ -1,24 +1,24 @@
 # OpenFaba
 
-Un'alternativa open source all'app ufficiale myFaba Desktop per gestire il tuo dispositivo FABA.
+An open-source alternative to the official myFaba Desktop app for managing your FABA device.
 
 <img width="1710" height="989" alt="image" src="https://github.com/user-attachments/assets/68ba7710-83b9-42cf-946e-8b7578b3cf45" />
 
 
-## Caratteristiche
+## Features
 
-- **Sincronizzazione contenuti**: Scarica e sincronizza i contenuti acquistati sul tuo FABA
-- **Scanner QR Code**: Aggiungi nuovi contenuti scansionando il QR code o inserendo il codice manualmente
-- **Progresso in tempo reale**: Visualizza lo stato del download e della scrittura su dispositivo
-- **Persistenza credenziali**: Le credenziali vengono salvate localmente per non doverle reinserire
+- **Content sync**: download the content you bought and sync it to your FABA
+- **QR code scanner**: add new content by scanning its QR code or entering the code by hand
+- **Live progress**: see each track as it is downloaded and written to the device
+- **Saved login**: your login is saved locally, so you don't have to enter it again
 
-## Requisiti
+## Requirements
 
 - Node.js 18+
-- Un account myFaba con contenuti acquistati
-- Dispositivo FABA collegato via USB
+- A myFaba account with purchased content
+- A FABA device connected over USB (macOS only for now, see `helpers/disk.js`)
 
-## Installazione
+## Installation
 
 ```bash
 git clone https://github.com/gabro/openfaba.git
@@ -27,76 +27,92 @@ npm install
 npm start
 ```
 
-Poi apri http://localhost:3333 nel browser.
+Then open http://localhost:3333 in your browser.
 
-## Architettura
+## Architecture
 
 ```
 openfaba/
-├── server.js          # Backend Express con API proxy e gestione file
+├── server.js          # Express app: local-only checks, static files, mounts the routes
+├── routes/            # One file per API area: auth, content, device, sync
+├── helpers/
+│   ├── auth.js        # Cognito login, saved login file, myFaba API client
+│   ├── disk.js        # Where the device is mounted, eject, track folders
+│   └── s3.js          # Track downloads from the myFaba S3 bucket
 ├── public/
-│   └── index.html     # Frontend single-page app
-├── package.json
+│   ├── index.html     # The page
+│   ├── app.js         # The page's script
+│   └── style.css
+├── test/              # Jest tests
 └── docs/
     └── ARCHITECTURE.md
 ```
 
-### Backend (server.js)
+### Backend
 
-Il backend Node.js/Express gestisce:
+The Node.js/Express backend handles:
 
-- **Autenticazione**: Proxy verso AWS Cognito per il login
-- **API Proxy**: Inoltra le richieste alle API di myfaba.com
-- **Gestione file**: Scarica i file .MKI e li scrive sul dispositivo FABA
-- **SSE (Server-Sent Events)**: Streaming del progresso di sincronizzazione
+- **Authentication**: logs in with AWS Cognito and refreshes the tokens when they expire
+- **API proxy**: forwards requests to the myfaba.com API
+- **Files**: downloads the .MKI files and writes them to the FABA device
+- **SSE (Server-Sent Events)**: streams the sync progress to the page
 
-### Frontend (public/index.html)
+It listens on 127.0.0.1 only and refuses requests from other websites.
 
-Single-page app vanilla JS che offre:
+### Frontend (public/)
 
-- Login con credenziali myFaba
-- Visualizzazione contenuti acquistati
-- Sincronizzazione con progress bar in tempo reale
-- Scanner QR code per aggiungere nuovi contenuti
+A vanilla JS single-page app that offers:
 
-## API myFaba
+- Login with your myFaba account
+- Your purchased content
+- Sync with a live progress bar
+- A QR code scanner to add new content
 
-L'app utilizza le seguenti API di `cms.myfaba.com`:
+## myFaba API
 
-| Endpoint | Descrizione |
+The app uses these `cms.myfaba.com` endpoints:
+
+| Endpoint | Description |
 |----------|-------------|
-| `POST /api/v1/user/characters` | Lista contenuti dell'utente |
-| `GET /api/v1/user/audio` | Dettagli audio e URL download |
-| `POST /api/v1/miniature/pair` | Registra nuovo contenuto via codice QR |
+| `GET /api/v1/user/characters` | The user's content |
+| `GET /api/v1/user/audio` | Audio details and download URLs |
+| `POST /api/v1/miniature/pair` | Register new content with a QR code |
 
-### Autenticazione
+### Authentication
 
-L'autenticazione avviene tramite AWS Cognito:
+Authentication goes through AWS Cognito:
 - User Pool: `eu-west-3_55n00IVB6`
 - Region: `eu-west-3`
 
-## Formato file FABA
+## FABA file format
 
-Il dispositivo FABA si monta come storage USB (`/Volumes/FABA-BOX` su macOS).
+The FABA device mounts as USB storage (`/Volumes/FABA-BOX` on macOS).
 
-Struttura:
+Layout:
 ```
 FABA-BOX/
 └── MKI01/
-    ├── K0000/          # Slot contenuto
-    │   ├── CP01.MKI    # Traccia 1
-    │   ├── CP02.MKI    # Traccia 2
+    ├── K0000/          # Content slot
+    │   ├── CP01.MKI    # Track 1
+    │   ├── CP02.MKI    # Track 2
     │   └── ...
     ├── K0001/
     └── ...
 ```
 
-I file `.MKI` sono in formato proprietario (audio codificato per il chip del dispositivo).
+`.MKI` files use a proprietary format (audio encoded for the device's chip).
 
-## Licenza
+## Development
+
+```bash
+npm run lint   # Biome
+npm test       # Jest
+```
+
+## License
 
 MIT
 
 ## Disclaimer
 
-Questo progetto non è affiliato con FABA S.r.l. È un progetto indipendente creato per uso personale.
+This project is not affiliated with FABA S.r.l. It is an independent project made for personal use.
