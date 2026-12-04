@@ -20,6 +20,7 @@ const CREDENTIALS_FILE = process.env.FABA_CREDENTIALS_FILE || join(homedir(), '.
 const REFRESH_MARGIN_MS = 60 * 1000;
 
 let session = null; // { email, tokens: { idToken, accessToken, refreshToken } }
+let refreshing = null; // the token refresh in progress, if any
 
 export function saveCredentials(email, tokens) {
   try {
@@ -116,8 +117,13 @@ function refreshTokens() {
 async function currentIdToken() {
   if (!session) throw new Error('Not authenticated');
   if (expiresAt(session.tokens.idToken) - REFRESH_MARGIN_MS <= Date.now()) {
+    // Requests that arrive during a refresh wait for it rather than starting their own:
+    // the page loads characters and audio at once, and a second refresh could be refused.
+    refreshing ??= refreshTokens().finally(() => {
+      refreshing = null;
+    });
     try {
-      await refreshTokens();
+      await refreshing;
     } catch (e) {
       console.error('Token refresh failed:', e.message);
       logout();

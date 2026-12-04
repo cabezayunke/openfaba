@@ -131,6 +131,16 @@ describe('myFabaApi', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('refreshes once for requests that arrive together', async () => {
+    await loginWith({ idToken: jwt('old', -10), refreshToken: 'refresh1' });
+    cognito.refresh = (callback) => setImmediate(() => callback(null, cognitoSession({ idToken: jwt('new', 3600) })));
+
+    await Promise.all([myFabaApi('/user/characters'), myFabaApi('/user/audio?characterId=0')]);
+
+    expect(cognito.refreshCalls).toHaveLength(1);
+    expect(apiCalls.map((c) => c.authorization)).toEqual([`Bearer ${jwt('new', 3600)}`, `Bearer ${jwt('new', 3600)}`]);
+  });
+
   it('treats an unreadable ID token as expired and refreshes it', async () => {
     await loginWith({ idToken: 'not-a-jwt', refreshToken: 'refresh1' });
     cognito.refresh = (callback) => callback(null, cognitoSession({ idToken: jwt('new', 3600) }));
