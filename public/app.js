@@ -536,13 +536,14 @@ function renderFabaFolders() {
     return;
   }
 
-  // Your content first, then figures with a known name, then the rest.
-  const rank = (folder) => (characterMap[folder] ? 0 : knownFigures[folder] ? 1 : 2);
+  // Your content (bought or custom) first, then figures with a known name, then the rest.
+  const custom = customNames();
+  const rank = (folder) => (characterMap[folder] || custom[folder] ? 0 : knownFigures[folder] ? 1 : 2);
   const sortedContents = [...fabaContents].sort((a, b) => rank(a.folder) - rank(b.folder));
 
   deviceTracks = {};
   foldersDiv.innerHTML = sortedContents.map(f => {
-    const char = characterMap[f.folder] || customNames()[f.folder];
+    const char = characterMap[f.folder] || custom[f.folder];
     const known = knownFigures[f.folder];
     const name = char?.title || known?.name || f.folder;
     const language = !char && known ? `<span class="faba-folder-language">${escapeHtml(known.language)}</span>` : '';

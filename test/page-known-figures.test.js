@@ -13,7 +13,7 @@ async function waitFor(check) {
   throw new Error('timed out waiting for the page');
 }
 
-it('names the figures on the box from the known list, with their language, known ones before the rest', async () => {
+it('names the figures on the box from the known list, with their language, after your own and before the rest', async () => {
   const dom = new JSDOM(pageHtml(), {
     url: 'http://localhost:3333/',
     runScripts: 'dangerously',
@@ -25,11 +25,15 @@ it('names the figures on the box from the known list, with their language, known
             contents: [
               { folder: 'K0412', trackCount: 2 },
               { folder: 'K0010', trackCount: 8 },
+              { folder: 'K5000', trackCount: 1 },
             ],
           },
           '/known-figures.json': { K0010: { name: 'Il mondo secondo <Tea>!', language: 'Italian' } },
           '/api/auth/status': { authenticated: false },
-          '/api/custom': { connected: true, figures: [] },
+          '/api/custom': {
+            connected: true,
+            figures: [{ id: '5000', name: 'Grandma reads', folder: 'K5000', nfcText: '02190530500000', trackCount: 1 }],
+          },
         }[path] ?? {};
         return { ok: true, status: 200, json: async () => structuredClone(body) };
       };
@@ -39,8 +43,8 @@ it('names the figures on the box from the known list, with their language, known
   const names = () => [...document.querySelectorAll('.faba-folder-name')].map((el) => el.textContent);
 
   try {
-    await waitFor(() => names()[0]?.startsWith('Il mondo'));
-    expect(names()).toEqual(['Il mondo secondo <Tea>!Italian', 'K0412']);
+    await waitFor(() => names().includes('Grandma reads') && names().some((n) => n.startsWith('Il mondo')));
+    expect(names()).toEqual(['Grandma reads', 'Il mondo secondo <Tea>!Italian', 'K0412']);
     expect(document.querySelector('.faba-folder-language').textContent).toBe('Italian');
   } finally {
     dom.window.close();

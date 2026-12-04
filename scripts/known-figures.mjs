@@ -4,6 +4,11 @@
 // Some IDs are one figure sold in several languages: those are joined.
 import { readFileSync, writeFileSync } from 'fs';
 
+if (!process.argv[2]) {
+  console.error('Usage: node scripts/known-figures.mjs path/to/TAGS.md [output]');
+  process.exit(1);
+}
+
 const figures = {};
 for (const line of readFileSync(process.argv[2], 'utf8').split('\n')) {
   const [id, language, name] = line.split('|').slice(1, 4).map((cell) => cell?.trim());
