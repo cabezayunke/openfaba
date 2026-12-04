@@ -3,7 +3,6 @@ import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cogn
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
-import { readdir } from 'fs/promises';
 import https from 'https';
 import { homedir } from 'os';
 
@@ -119,7 +118,6 @@ function downloadFile(url, destPath) {
     const file = createWriteStream(destPath);
 
     https.get(url, (response) => {
-      const totalSize = parseInt(response.headers['content-length'], 10);
       let downloadedSize = 0;
 
       response.on('data', (chunk) => {
@@ -146,7 +144,7 @@ function downloadFile(url, destPath) {
 // API Routes
 
 // Check if Faba is connected
-app.get('/api/faba/status', (req, res) => {
+app.get('/api/faba/status', (_req, res) => {
   const connected = existsSync(FABA_MOUNT);
   let contents = [];
 
@@ -203,19 +201,19 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 // Logout
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', (_req, res) => {
   currentTokens = null;
   clearCredentials();
   res.json({ success: true });
 });
 
 // Check auth status
-app.get('/api/auth/status', (req, res) => {
+app.get('/api/auth/status', (_req, res) => {
   res.json({ authenticated: !!currentTokens });
 });
 
 // Get user's characters/content
-app.get('/api/content/characters', async (req, res) => {
+app.get('/api/content/characters', async (_req, res) => {
   try {
     const data = await fabaApiCall('/user/characters');
     res.json(data);
@@ -355,7 +353,7 @@ app.post('/api/sync/stream', async (req, res) => {
 
 // Legacy sync endpoint (kept for compatibility)
 app.post('/api/sync/character', async (req, res) => {
-  const { characterId, characterDir, tracks } = req.body;
+  const { characterDir, tracks } = req.body;
 
   if (!existsSync(FABA_MOUNT)) {
     return res.status(400).json({ error: 'Faba not connected' });
@@ -418,10 +416,10 @@ app.delete('/api/sync/character/:folder', (req, res) => {
 });
 
 // Eject Faba (Mac only)
-app.post('/api/faba/eject', (req, res) => {
+app.post('/api/faba/eject', (_req, res) => {
   const { exec } = require('child_process');
 
-  exec(`diskutil unmount "/Volumes/FABA-BOX"`, (error, stdout, stderr) => {
+  exec(`diskutil unmount "/Volumes/FABA-BOX"`, (error, stdout) => {
     if (error) {
       res.status(500).json({ error: error.message });
     } else {
