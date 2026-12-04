@@ -8,11 +8,19 @@ import { Readable } from 'stream';
 // Replace https.get with a fake, so no test touches the network.
 // Each test sets `nextResponse` to what the fake server should answer.
 let nextResponse;
-const get = jest.fn((_url, onResponse) => {
+const get = jest.fn((_url, _options, onResponse) => {
   const request = new EventEmitter();
+  request.destroy = (err) => request.emit('error', err);
   process.nextTick(() => {
     if (nextResponse.error) return request.emit('error', nextResponse.error);
-    const response = Readable.from([Buffer.from(nextResponse.body ?? '')]);
+    if (nextResponse.stall) return request.emit('timeout');
+    const { body = '', dropAfterBody } = nextResponse;
+    const response = Readable.from(
+      (function* () {
+        yield Buffer.from(body);
+        if (dropAfterBody) throw dropAfterBody;
+      })(),
+    );
     response.statusCode = nextResponse.status;
     response.headers = {};
     onResponse(response);
@@ -90,6 +98,22 @@ describe('downloadFile', () => {
 
     await expect(downloadFile(S3, dest)).rejects.toThrow('ECONNRESET');
     expect(existsSync(dest)).toBe(false);
+  });
+
+  it('rejects when the connection drops mid-file and removes the partial file', async () => {
+    nextResponse = { status: 200, body: 'half-a-tr', dropAfterBody: new Error('aborted') };
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile(S3, dest)).rejects.toThrow('aborted');
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('gives up on a stalled download instead of hanging', async () => {
+    nextResponse = { stall: true };
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile(S3, dest)).rejects.toThrow('Download timed out');
+    expect(get.mock.calls[0][1]).toEqual({ timeout: 30000 });
   });
 });
 
