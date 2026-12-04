@@ -42,7 +42,8 @@ const FABA_MOUNT = deviceMountPoint();
 // Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
 // "../..", would let a request write or delete files outside the device.
 const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.test(dir);
-const CREDENTIALS_FILE = join(homedir(), '.faba-credentials.json');
+// Overridable so tests never touch the real file (see test/setup.js).
+const CREDENTIALS_FILE = process.env.FABA_CREDENTIALS_FILE || join(homedir(), '.faba-credentials.json');
 
 // Store tokens in memory
 let currentTokens = null;
