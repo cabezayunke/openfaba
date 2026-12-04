@@ -1145,7 +1145,9 @@
               await checkFabaStatus();
               await loadContent();
               setTimeout(hideProgress, 1500);
-            } else if (data.step === 'error' && data.message !== 'Errore traccia') {
+            } else if (data.step === 'error' && !data.progress) {
+              // Only errors that stop the whole sync close the overlay. A failed track carries its
+              // track number in `progress`; the sync goes on and reports it in the final summary.
               setTimeout(() => {
                 hideProgress();
                 alert(data.message + ': ' + data.detail);
