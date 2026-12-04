@@ -116,6 +116,8 @@ npm test       # Jest
 
 ## Credits
 
+- Icons: [Lucide](https://lucide.dev) (ISC). `public/icons.svg` holds the ones the page uses,
+  built with `node scripts/icons.mjs path/to/lucide-static` (see the script).
 - The FABA track format, the NFC tag format and the list of known figure IDs come from
   [myfaba-hacks](https://github.com/wansors/myfaba-hacks) (GPL-3.0).
   `public/known-figures.json` is built from its `TAGS.md` with

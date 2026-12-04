@@ -50,24 +50,82 @@ const sync = async () => {
 
 afterEach(() => window.close());
 
-it('keeps syncing when a single track fails, and shows no alert', async () => {
+const $ = (id) => window.document.getElementById(id);
+const overlayOpen = () => !$('progress-overlay').classList.contains('hidden');
+const closeButtonShown = () => !$('progress-close').classList.contains('hidden');
+const results = (...list) => JSON.stringify({ success: true, results: list });
+
+it('ends a successful sync with its summary, never the raw results, and closes by itself', async () => {
+  await loadPage([
+    event('download', 'Downloading', '', 1, 1),
+    event('complete', 'Sync complete!', '1 tracks synced to FABA', 1, 1),
+    event('done', 'done', results({ filename: 'CP01.MKI', success: true }), 1, 1),
+  ]);
+  let shown;
+  const realHide = window.hideProgress;
+  window.hideProgress = () => {}; // look at the overlay before it closes
+  try {
+    await window.syncCharacter('1', 'K0128', 'Test');
+    shown = { title: $('progress-title').textContent, detail: $('progress-detail').textContent, close: closeButtonShown() };
+  } finally {
+    window.hideProgress = realHide;
+  }
+
+  expect(shown).toEqual({ title: 'Sync complete!', detail: '1 tracks synced to FABA', close: true });
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('keeps syncing when a single track fails, then lists the failures and waits for Close', async () => {
   await loadPage([
     event('download', 'Downloading', '', 1, 2),
     event('error', 'Track 1 failed', 'HTTP 403', 1, 2),
     event('download', 'Downloading', '', 2, 2),
     event('complete', 'Sync finished with errors', '1 OK, 1 failed', 2, 2),
-    event('done', 'done', '{}', 2, 2),
+    event('done', 'done', results({ filename: 'CP01.MKI', success: false, error: 'HTTP 403' }, { filename: 'CP02.MKI', success: true }), 2, 2),
   ]);
 
   await sync();
 
   expect(alert).not.toHaveBeenCalled();
+  expect(overlayOpen()).toBe(true);
+  expect($('progress-title').textContent).toBe('1 of 2 tracks failed');
+  expect($('progress-detail').textContent).toBe('CP01.MKI: HTTP 403\nPress Sync again to retry them.');
+  expect($('progress-detail').textContent).not.toContain('{');
+  expect(window.document.activeElement).toBe($('progress-close'));
+
+  $('progress-close').click();
+
+  expect(overlayOpen()).toBe(false);
 });
 
-it('alerts when the whole sync fails', async () => {
+it('shows why the whole sync failed in the overlay, closed with Close or Escape', async () => {
   await loadPage([event('error', 'FABA not connected', 'Connect the device and try again')]);
 
   await sync();
 
-  expect(alert).toHaveBeenCalledWith('FABA not connected: Connect the device and try again');
+  expect(alert).not.toHaveBeenCalled();
+  expect([$('progress-title').textContent, $('progress-detail').textContent]).toEqual(['FABA not connected', 'Connect the device and try again']);
+  expect(closeButtonShown()).toBe(true);
+
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+
+  expect(overlayOpen()).toBe(false);
+});
+
+it('says so when the stream ends before the sync finished, instead of hanging', async () => {
+  await loadPage([event('download', 'Downloading', '', 1, 2)]);
+
+  await sync();
+
+  expect($('progress-title').textContent).toBe('Sync stopped');
+  expect(closeButtonShown()).toBe(true);
+});
+
+it('cannot be closed with Escape while the sync is still running', async () => {
+  await loadPage([]);
+  window.showProgress('download', 'Syncing', '', '');
+
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+
+  expect(overlayOpen()).toBe(true);
 });

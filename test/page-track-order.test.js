@@ -91,7 +91,7 @@ it("reorders an existing figure's tracks, shown by their titles", async () => {
   const { dom, window, document, requests, names, move } = openPage();
   try {
     await waitFor(() => document.querySelector('#custom-grid .content-item'));
-    [...document.querySelectorAll('#custom-grid button')].find((b) => b.textContent === 'Order tracks').click();
+    document.querySelector('#custom-grid button[aria-label="Order tracks"]').click();
 
     expect(names('order-5000')).toEqual(['Intro', 'Track 2', 'Outro']);
     expect(document.querySelector('#order-5000 li button').disabled).toBe(true); // the first can't go up
