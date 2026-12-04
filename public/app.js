@@ -18,14 +18,14 @@ async function checkFabaStatus() {
 
     if (fabaConnected) {
       dot.className = 'status-dot connected';
-      text.textContent = 'FABA collegato';
+      text.textContent = 'FABA connected';
       document.getElementById('faba-disconnected').classList.add('hidden');
       document.getElementById('faba-connected').classList.remove('hidden');
 
       renderFabaFolders();
     } else {
       dot.className = 'status-dot disconnected';
-      text.textContent = 'FABA non collegato';
+      text.textContent = 'FABA not connected';
       document.getElementById('faba-disconnected').classList.remove('hidden');
       document.getElementById('faba-connected').classList.add('hidden');
     }
@@ -45,14 +45,14 @@ async function checkAuthStatus() {
 
     if (data.authenticated) {
       dot.className = 'status-dot connected';
-      text.textContent = 'Connesso';
+      text.textContent = 'Logged in';
       document.getElementById('login-card').classList.add('hidden');
       document.getElementById('content-card').classList.remove('hidden');
       document.getElementById('logout-btn').classList.remove('hidden');
       loadContent();
     } else {
       dot.className = 'status-dot disconnected';
-      text.textContent = 'Non connesso';
+      text.textContent = 'Not logged in';
       document.getElementById('login-card').classList.remove('hidden');
       document.getElementById('content-card').classList.add('hidden');
       document.getElementById('logout-btn').classList.add('hidden');
@@ -71,7 +71,7 @@ async function login(event) {
   const errorDiv = document.getElementById('login-error');
 
   errorDiv.classList.add('hidden');
-  showProgress('prepare', 'Accesso in corso...', 'Verifica credenziali', '');
+  showProgress('prepare', 'Logging in...', 'Checking credentials', '');
 
   try {
     const res = await fetch('/api/auth/login', {
@@ -142,7 +142,7 @@ async function loadContent() {
     const audioData = await audioRes.json();
 
     if (!charData.data || charData.data.length === 0) {
-      grid.innerHTML = '<p>Nessun contenuto trovato nel tuo account.</p>';
+      grid.innerHTML = '<p>No content found in your account.</p>';
       return;
     }
 
@@ -162,7 +162,7 @@ async function loadContent() {
     for (const char of charData.data) {
       const dir = normalizeCharDir(char.characterDir);
       characterMap[dir] = {
-        title: char.title || char.character || 'Senza titolo',
+        title: char.title || char.character || 'Untitled',
         image: char.daCharacterImage || char.characterImage || ''
       };
     }
@@ -179,21 +179,21 @@ async function loadContent() {
       const normalizedDir = normalizeCharDir(char.characterDir);
       const fabaEntry = fabaContents.find(f => f.folder === normalizedDir);
       const isSynced = !!fabaEntry;
-      const title = char.title || char.character || 'Senza titolo';
+      const title = char.title || char.character || 'Untitled';
       const trackCount = trackCounts[normalizedDir] || 0;
       const deviceTracks = fabaEntry ? fabaEntry.trackCount : 0;
       const isPartial = isSynced && trackCount > 0 && deviceTracks < trackCount;
 
       let badgeHtml = '';
       if (isPartial) {
-        badgeHtml = `<div class="synced-badge partial">${deviceTracks}/${trackCount} tracce sul dispositivo</div>`;
+        badgeHtml = `<div class="synced-badge partial">${deviceTracks}/${trackCount} tracks on the device</div>`;
       } else if (isSynced) {
-        badgeHtml = '<div class="synced-badge">Sul dispositivo</div>';
+        badgeHtml = '<div class="synced-badge">On the device</div>';
       }
 
-      let syncLabel = 'Sincronizza';
-      if (isPartial) syncLabel = 'Ri-sincronizza';
-      else if (isSynced) syncLabel = 'Aggiorna';
+      let syncLabel = 'Sync';
+      if (isPartial) syncLabel = 'Sync again';
+      else if (isSynced) syncLabel = 'Update';
 
       const dirHtml = escapeHtml(normalizedDir);
       const dirArg = jsArg(normalizedDir);
@@ -202,12 +202,12 @@ async function loadContent() {
           <img src="${escapeHtml(char.daCharacterImage || char.characterImage || 'https://via.placeholder.com/80')}" alt="${escapeHtml(title)}">
           <h3>${escapeHtml(title)}</h3>
           <div class="meta">
-            ${dirHtml}${trackCount ? ` &middot; ${trackCount} tracce` : ''}
+            ${dirHtml}${trackCount ? ` &middot; ${trackCount} tracks` : ''}
           </div>
           ${badgeHtml}
           ${trackCount > 0 ? `<div class="mini-player" id="player-${dirHtml}">
             <button class="btn-play" onclick="togglePlay(${dirArg})">&#9654;</button>
-            <span class="player-track-name" id="player-track-${dirHtml}">Traccia 1/${trackCount}</span>
+            <span class="player-track-name" id="player-track-${dirHtml}">Track 1/${trackCount}</span>
             <button class="btn-player-nav" onclick="prevTrack(${dirArg})">&lsaquo;</button>
             <button class="btn-player-nav" onclick="nextTrack(${dirArg})">&rsaquo;</button>
           </div>` : ''}
@@ -215,7 +215,7 @@ async function loadContent() {
             <button class="${isPartial ? 'btn-warning' : 'btn-sync'}" onclick="syncCharacter(${jsArg(char.id)}, ${dirArg}, ${jsArg(title)})">
               ${syncLabel}
             </button>
-            ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Elimina</button>` : ''}
+            ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Delete</button>` : ''}
           </div>
         </div>
       `;
@@ -233,7 +233,7 @@ async function syncCharacter(characterId, characterDir, characterName) {
     return;
   }
 
-  showProgress('prepare', `Sincronizzazione "${characterName}"`, 'Recupero informazioni dal server...', '');
+  showProgress('prepare', `Syncing "${characterName}"`, 'Fetching details from the server...', '');
 
   try {
     // Get all audio data
@@ -310,11 +310,11 @@ async function syncCharacter(characterId, characterDir, characterName) {
 
 // Delete character from device
 async function deleteCharacter(folder) {
-  if (!confirm(`Vuoi eliminare il contenuto dalla cartella ${folder}?`)) {
+  if (!confirm(`Delete the content in folder ${folder}?`)) {
     return;
   }
 
-  showProgress('prepare', 'Eliminazione...', `Rimozione contenuto da ${folder}`, '');
+  showProgress('prepare', 'Deleting...', `Removing content from ${folder}`, '');
 
   try {
     const res = await fetch(`/api/sync/character/${folder}`, { method: 'DELETE' });
@@ -323,7 +323,7 @@ async function deleteCharacter(folder) {
     if (data.success) {
       await checkFabaStatus();
       await loadContent();
-      alert('Contenuto eliminato!');
+      alert('Content deleted!');
     } else {
       alert('Error: ' + data.error);
     }
@@ -336,11 +336,11 @@ async function deleteCharacter(folder) {
 
 // Eject Faba
 async function ejectFaba() {
-  if (!confirm('Vuoi espellere il FABA in modo sicuro?')) {
+  if (!confirm('Safely eject the FABA?')) {
     return;
   }
 
-  showProgress('prepare', 'Espulsione...', 'Smontaggio del dispositivo', '');
+  showProgress('prepare', 'Ejecting...', 'Unmounting the device', '');
 
   try {
     const res = await fetch('/api/faba/eject', { method: 'POST' });
@@ -348,7 +348,7 @@ async function ejectFaba() {
 
     if (data.success) {
       await checkFabaStatus();
-      alert('FABA espulso! Puoi scollegarlo.');
+      alert('FABA ejected! You can unplug it.');
     } else {
       alert('Error: ' + data.error);
     }
@@ -392,12 +392,12 @@ function updateProgressStatus(step) {
   statusEl.className = 'progress-status ' + step;
 
   const labels = {
-    prepare: 'Preparazione',
+    prepare: 'Preparing',
     download: 'Download',
-    write: 'Scrittura',
-    complete: 'Completato',
+    write: 'Writing',
+    complete: 'Complete',
     error: 'Error',
-    done: 'Fatto'
+    done: 'Done'
   };
   statusEl.textContent = labels[step] || step;
 }
@@ -499,7 +499,7 @@ function updateTrackLabel(folder, index) {
   if (!label) return;
   const tracks = audioMap[folder];
   const track = tracks[index];
-  const name = track.title || `Traccia ${index + 1}`;
+  const name = track.title || `Track ${index + 1}`;
   label.textContent = `${name} (${index + 1}/${tracks.length})`;
 }
 
@@ -509,7 +509,7 @@ function renderFabaFolders() {
   if (!foldersDiv) return;
 
   if (fabaContents.length === 0) {
-    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Nessun contenuto sul dispositivo</p>';
+    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No content on the device</p>';
     return;
   }
 
@@ -527,8 +527,8 @@ function renderFabaFolders() {
       <div class="faba-folder">
         ${img}
         <span class="faba-folder-name">${escapeHtml(name)}</span>
-        <span class="track-count">${escapeHtml(f.trackCount)} tracce</span>
-        <button class="faba-folder-delete" onclick="deleteCharacter(${jsArg(f.folder)})" title="Elimina dal dispositivo">&times;</button>
+        <span class="track-count">${escapeHtml(f.trackCount)} tracks</span>
+        <button class="faba-folder-delete" onclick="deleteCharacter(${jsArg(f.folder)})" title="Delete from the device">&times;</button>
       </div>
     `;
   }).join('');
@@ -595,14 +595,14 @@ async function onQrCodeSuccess(decodedText) {
 async function submitManualCode() {
   const code = document.getElementById('manual-code').value.trim().toUpperCase();
   if (!code) {
-    showQrResult(false, "Inserisci un codice");
+    showQrResult(false, "Enter a code");
     return;
   }
   await registerCode(code);
 }
 
 async function registerCode(code) {
-  showQrResult(null, "Registrazione in corso...");
+  showQrResult(null, "Registering...");
 
   try {
     const res = await fetch('/api/content/register', {
@@ -614,7 +614,7 @@ async function registerCode(code) {
     const data = await res.json();
 
     if (data.success) {
-      showQrResult(true, "Contenuto registrato con successo!");
+      showQrResult(true, "Content registered!");
       await loadContent();
       setTimeout(closeQrScanner, 2000);
     } else {

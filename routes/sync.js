@@ -35,11 +35,11 @@ router.post('/stream', async (req, res) => {
     const totalTracks = tracks.filter(t => t.audioUrl).length;
 
     // Step 1: Prepare folder
-    sendProgress('prepare', 'Preparazione cartella', `Cartella: ${characterDir}`, 0, totalTracks);
+    sendProgress('prepare', 'Preparing folder', `Folder: ${characterDir}`, 0, totalTracks);
 
     const { dir: targetDir, removed } = prepareCharacterFolder(characterDir);
     if (removed > 0) {
-      sendProgress('prepare', 'Pulizia cartella', `Rimozione ${removed} file esistenti`, 0, totalTracks);
+      sendProgress('prepare', 'Clearing folder', `Removing ${removed} existing files`, 0, totalTracks);
     }
 
     // Step 2: Download and write each track
@@ -56,13 +56,13 @@ router.post('/stream', async (req, res) => {
       const fileSize = track.fileSize ? `(${(track.fileSize / 1024).toFixed(0)} KB)` : '';
 
       // Download phase
-      sendProgress('download', `Download dal server`, `Traccia ${trackNum}/${totalTracks}: ${filename} ${fileSize}`, trackNum, totalTracks);
+      sendProgress('download', 'Downloading from the server', `Track ${trackNum}/${totalTracks}: ${filename} ${fileSize}`, trackNum, totalTracks);
 
       try {
         await downloadFile(track.audioUrl, destPath);
 
         // Write phase (file is already written, but we signal completion)
-        sendProgress('write', `Scrittura su FABA`, `Traccia ${trackNum}/${totalTracks}: ${filename} salvata`, trackNum, totalTracks);
+        sendProgress('write', 'Writing to FABA', `Track ${trackNum}/${totalTracks}: ${filename} saved`, trackNum, totalTracks);
 
         results.push({ filename, success: true });
       } catch (e) {
@@ -76,7 +76,7 @@ router.post('/stream', async (req, res) => {
     const failCount = results.filter(r => !r.success).length;
 
     if (failCount === 0) {
-      sendProgress('complete', 'Sincronizzazione completata!', `${successCount} tracce sincronizzate su FABA`, totalTracks, totalTracks);
+      sendProgress('complete', 'Sync complete!', `${successCount} tracks synced to FABA`, totalTracks, totalTracks);
     } else {
       sendProgress('complete', 'Sync finished with errors', `${successCount} OK, ${failCount} failed`, totalTracks, totalTracks);
     }

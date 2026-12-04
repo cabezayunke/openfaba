@@ -41,7 +41,7 @@ router.post('/register', async (req, res) => {
     if (data.result) {
       res.json({
         success: true,
-        message: 'Contenuto registrato con successo!',
+        message: 'Content registered!',
         data: data.data
       });
     } else {

@@ -1,11 +1,11 @@
-# Architettura OpenFaba
+# OpenFaba architecture
 
 ## Overview
 
-OpenFaba è composta da due componenti principali:
+OpenFaba has two main parts:
 
-1. **Backend Node.js** - Server Express che fa da proxy per le API myFaba e gestisce le operazioni sul filesystem
-2. **Frontend Web** - Single-page app che gira nel browser
+1. **Node.js backend** - an Express server that proxies the myFaba API and handles the file operations on the device
+2. **Web frontend** - a single-page app that runs in the browser
 
 ```
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
@@ -20,17 +20,25 @@ OpenFaba è composta da due componenti principali:
                         └─────────────────┘
 ```
 
-## Backend (server.js)
+## Backend
 
-### Dipendenze
+`server.js` listens on 127.0.0.1 only, refuses requests whose Host or Origin is not
+this server, serves `public/`, and mounts one router per API area from `routes/`.
+The work is done in `helpers/`:
 
-- `express` - Web server
-- `amazon-cognito-identity-js` - Autenticazione AWS Cognito
-- `node-fetch` - HTTP client (incluso in Node 18+)
+- `helpers/auth.js` - Cognito login, the saved login file, token refresh, and the myFaba API client
+- `helpers/disk.js` - where the device is mounted, eject, and the track folders on it
+- `helpers/s3.js` - downloads track files, only from the myFaba S3 bucket
+
+### Dependencies
+
+- `express` - web server
+- `amazon-cognito-identity-js` - AWS Cognito authentication
+- the built-in `fetch` (Node 18+) - HTTP client for the myFaba API
 
 ### Endpoints
 
-#### Autenticazione
+#### Authentication (`routes/auth.js`)
 
 ```
 POST /api/auth/login
@@ -44,40 +52,44 @@ GET /api/auth/status
   Response: { authenticated: boolean }
 ```
 
-#### Contenuti
+#### Content (`routes/content.js`)
 
 ```
 GET /api/content/characters
-  Response: { data: [...] }  // Lista contenuti utente
+  Response: { data: [...] }  // the user's content
 
 GET /api/content/audio/:characterId
-  Response: { data: [...] }  // Dettagli audio con URL download
+  Response: { data: [...] }  // audio details with download URLs
 
 POST /api/content/register
   Body: { code }
   Response: { success: boolean, message, data }
 ```
 
-#### Sincronizzazione
+These answer 401 once the session has ended (for example when Cognito refuses
+the token refresh), and 500 for other errors.
+
+#### Sync (`routes/sync.js`)
 
 ```
-GET /api/sync/stream?characterDir=K0128&tracks=[...]
+POST /api/sync/stream
+  Body: { characterDir: "K0128", tracks: [{ audioUrl, fileSize }, ...] }
   Response: Server-Sent Events stream
-  Eventi: { step, message, detail, progress, total }
+  Events: { step, message, detail, progress, total }
 
   Step values:
-  - prepare: Preparazione cartella
-  - download: Download dal server
-  - write: Scrittura su FABA
-  - complete: Completato
-  - error: Errore
-  - done: Fine stream
+  - prepare: preparing the folder
+  - download: downloading from the server
+  - write: writing to the FABA
+  - complete: finished
+  - error: an error (for one track, or for the whole sync)
+  - done: end of the stream
 
 DELETE /api/sync/character/:folder
   Response: { success: boolean, deleted: number }
 ```
 
-#### Device
+#### Device (`routes/device.js`)
 
 ```
 GET /api/faba/status
@@ -87,9 +99,10 @@ POST /api/faba/eject
   Response: { success: boolean, message }
 ```
 
-### Persistenza Credenziali
+### Saved login
 
-Le credenziali vengono salvate in `~/.faba-credentials.json`:
+The login is saved to `~/.faba-credentials.json`, readable by the owner only
+(`FABA_CREDENTIALS_FILE` overrides the path):
 
 ```json
 {
@@ -102,64 +115,65 @@ Le credenziali vengono salvate in `~/.faba-credentials.json`:
 }
 ```
 
-## Frontend (public/index.html)
+## Frontend (public/)
 
-### Struttura
+### Structure
 
-Single-file HTML con CSS e JavaScript inline per semplicità di deploy.
+`index.html` with `style.css` and `app.js`, a classic script (not a module) so the
+`onclick` handlers find its functions. No build step.
 
-### Componenti UI
+### UI components
 
-1. **Status Bar** - Mostra stato connessione FABA e autenticazione
-2. **Login Card** - Form di login
-3. **Content Grid** - Griglia contenuti con azioni sync/delete
-4. **QR Scanner Modal** - Scanner webcam + input manuale
-5. **Progress Overlay** - Progresso sincronizzazione in tempo reale
+1. **Status bar** - FABA connection and login status
+2. **Login card** - login form
+3. **Content grid** - content with sync/delete actions
+4. **QR scanner modal** - webcam scanner plus manual entry
+5. **Progress overlay** - live sync progress
 
-### Librerie Esterne
+### External libraries
 
-- `html5-qrcode` (CDN) - Scanner QR code via webcam
+- `html5-qrcode` (CDN, pinned with an SRI hash) - QR code scanner using the webcam
 
-### Flusso Sincronizzazione
+### Sync flow
 
 ```
-1. Click "Sincronizza"
+1. Click "Sync"
    │
 2. Fetch /api/content/audio/:id
    │
-3. Find matching characterDir
+3. Find the matching characterDir
    │
-4. Open SSE connection to /api/sync/stream
+4. POST to /api/sync/stream and read the SSE stream
    │
 5. Receive progress events:
    │  - prepare
-   │  - download (per ogni traccia)
-   │  - write (per ogni traccia)
+   │  - download (for each track)
+   │  - write (for each track)
    │  - complete
    │  - done
    │
-6. Close SSE, refresh UI
+6. Close the stream, refresh the UI
 ```
 
-## API myFaba (Reverse Engineered)
+## myFaba API (reverse engineered)
 
-### Autenticazione
+### Authentication
 
 AWS Cognito User Pool in `eu-west-3`:
 - User Pool ID: `eu-west-3_55n00IVB6`
 - Client ID: `578g34gv9hski7agkj66ecrcup`
 
-### Endpoints Principali
+### Main endpoints
 
 Base URL: `https://cms.myfaba.com/api/v1`
 
 #### GET /user/characters
-Ritorna i contenuti associati all'account utente.
+Returns the content linked to the user's account.
 
 #### GET /user/audio
-Ritorna tutti gli audio con URL pre-firmati S3 per il download.
+Returns all audio, with pre-signed S3 download URLs.
 
-Struttura risposta:
+Response:
 ```json
 {
   "data": [
@@ -179,7 +193,7 @@ Struttura risposta:
 ```
 
 #### POST /miniature/pair
-Registra un nuovo contenuto tramite codice QR.
+Registers new content with a QR code.
 
 ```json
 // Request
@@ -192,33 +206,32 @@ Registra un nuovo contenuto tramite codice QR.
 { "result": false, "message": "Miniature not found", "code": 404 }
 ```
 
-## Formato File FABA
+## FABA file format
 
-### Struttura Device
+### Device layout
 
 ```
-/Volumes/FABA-BOX/     (macOS)
-D:\                    (Windows)
+/Volumes/FABA-BOX/     (macOS; other OSes not supported yet, see helpers/disk.js)
 │
 └── MKI01/
-    ├── K0000/         # Slot 0 (default/vuoto)
+    ├── K0000/         # Slot 0 (default/empty)
     ├── K0001/         # Slot 1
-    │   ├── CP01.MKI   # Traccia 1
-    │   ├── CP02.MKI   # Traccia 2
+    │   ├── CP01.MKI   # Track 1
+    │   ├── CP02.MKI   # Track 2
     │   └── ...
     ├── K0128/         # Slot 128
     └── ...
 ```
 
-### File .MKI
+### .MKI files
 
-I file `.MKI` sono audio in formato proprietario, probabilmente:
-- Codificati per un chip audio specifico del dispositivo
-- Non decodificabili senza conoscere l'algoritmo
+`.MKI` files are audio in a proprietary format, probably:
+- encoded for the device's audio chip
+- not decodable without knowing the algorithm
 
-Il server myFaba fornisce sia i file `.MKI` (per il device) che `.mp3` (per preview nell'app).
+The myFaba server provides both the `.MKI` files (for the device) and `.mp3` files (for previews in the app).
 
-### Naming Convention
+### Naming
 
-- `K` + numero a 4 cifre = slot/cartella (es: `K0128`)
-- `CP` + numero a 2 cifre + `.MKI` = traccia (es: `CP01.MKI`)
+- `K` + 4 digits = slot/folder (e.g. `K0128`)
+- `CP` + 2 digits + `.MKI` = track (e.g. `CP01.MKI`)
