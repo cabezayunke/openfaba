@@ -279,7 +279,7 @@ app.post('/api/sync/stream', async (req, res) => {
 
   try {
     if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
-      sendProgress('error', 'Richiesta non valida', 'Cartella o tracce non valide');
+      sendProgress('error', 'Invalid request', 'Invalid folder or tracks');
       res.end();
       return;
     }

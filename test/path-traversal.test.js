@@ -89,7 +89,7 @@ describe('POST /api/sync/stream', () => {
   it('sends an error event and creates nothing for a traversal path', async () => {
     const res = await api('post', '/api/sync/stream').send({ characterDir: '../outside', tracks: [] });
 
-    expect(firstEvent(res)).toMatchObject({ step: 'error', message: 'Richiesta non valida' });
+    expect(firstEvent(res)).toMatchObject({ step: 'error', message: 'Invalid request' });
     expect(existsSync(join(root, 'outside'))).toBe(false);
   });
 
