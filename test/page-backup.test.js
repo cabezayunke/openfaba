@@ -44,7 +44,7 @@ function openPage(extraRoutes = {}) {
     },
   });
   const { document } = dom.window;
-  const button = (scope, text) => [...document.querySelectorAll(`${scope} button`)].find((b) => b.textContent.trim() === text);
+  const button = (scope, label) => document.querySelector(`${scope} button[aria-label="${label}"]`);
   return { dom, document, button, requests, downloads, alerts };
 }
 
@@ -61,10 +61,10 @@ it('downloads your content and custom figures as zips, under their own names', a
     'GET /api/custom/5000/download': zipResponse('Grandma réads.zip'),
   });
   try {
-    await waitFor(() => button('#content-grid', 'Download MP3') && button('#custom-grid', 'Download MP3'));
+    await waitFor(() => button('#content-grid', 'Download as MP3') && button('#custom-grid', 'Download as MP3'));
 
-    await dom.window.eval(button('#content-grid', 'Download MP3').getAttribute('onclick'));
-    await dom.window.eval(button('#custom-grid', 'Download MP3').getAttribute('onclick'));
+    await dom.window.eval(button('#content-grid', 'Download as MP3').getAttribute('onclick'));
+    await dom.window.eval(button('#custom-grid', 'Download as MP3').getAttribute('onclick'));
 
     expect(downloads).toEqual([
       { href: 'blob:zip', name: 'Tea.zip' },
@@ -80,9 +80,9 @@ it("shows the server's error instead of downloading it", async () => {
     'GET /api/content/K0478/download': json({ error: 'Not on your account' }, 404),
   });
   try {
-    await waitFor(() => button('#content-grid', 'Download MP3'));
+    await waitFor(() => button('#content-grid', 'Download as MP3'));
 
-    await dom.window.eval(button('#content-grid', 'Download MP3').getAttribute('onclick'));
+    await dom.window.eval(button('#content-grid', 'Download as MP3').getAttribute('onclick'));
 
     expect(downloads).toEqual([]);
     expect(alerts).toEqual(['Download failed: Not on your account']);
@@ -108,6 +108,32 @@ it('restores a backup and says what was restored and skipped', async () => {
 
     expect(requests.find((r) => r.key === 'POST /api/custom/restore').body).toBe(file);
     expect(alerts).toEqual(['Restored Grandma reads (K5000, 3 tracks)\nSkipped Songs: This ID is already used on the box']);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('shows the card actions as Lucide icons named by a tooltip and an aria-label', async () => {
+  const { dom, document } = openPage();
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const buttons = [...document.querySelectorAll('#content-grid .actions button, #custom-grid .actions button')];
+    const sprite = (await import('fs')).readFileSync(new URL('../public/icons.svg', import.meta.url), 'utf8');
+
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Sync to the FABA',
+      'Download as MP3',
+      'Add tracks',
+      'Rename',
+      'Download as MP3',
+      'Delete',
+    ]);
+    for (const button of buttons) {
+      expect(button.textContent.trim()).toBe(''); // no text, just the icon
+      expect(button.dataset.tip).toBe(button.getAttribute('aria-label'));
+      const icon = button.querySelector('use').getAttribute('href').replace('icons.svg#', '');
+      expect(sprite).toContain(`<symbol id="${icon}"`);
+    }
   } finally {
     dom.window.close();
   }

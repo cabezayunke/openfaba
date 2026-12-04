@@ -125,6 +125,12 @@ function jsArg(value) {
   return escapeHtml(JSON.stringify(String(value ?? '')));
 }
 
+// A small button showing a Lucide icon (public/icons.svg), named by a tooltip on hover
+// and focus, and by its aria-label for screen readers. `onclick` is already escaped JS.
+function iconButton(icon, label, onclick, style = 'btn-secondary') {
+  return `<button type="button" class="btn-icon ${style}" onclick="${onclick}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"><svg class="icon" aria-hidden="true"><use href="icons.svg#${icon}"></use></svg></button>`;
+}
+
 // Normalize characterDir: K128 -> K0128
 function normalizeCharDir(dir) {
   if (!dir) return dir;
@@ -203,9 +209,9 @@ async function loadContent() {
         badgeHtml = '<div class="synced-badge">On the device</div>';
       }
 
-      let syncLabel = 'Sync';
-      if (isPartial) syncLabel = 'Sync again';
-      else if (isSynced) syncLabel = 'Update';
+      let syncLabel = 'Sync to the FABA';
+      if (isPartial) syncLabel = 'Sync again: tracks are missing';
+      else if (isSynced) syncLabel = 'Update on the FABA';
 
       const dirHtml = escapeHtml(normalizedDir);
       const dirArg = jsArg(normalizedDir);
@@ -224,11 +230,9 @@ async function loadContent() {
             <button class="btn-player-nav" onclick="nextTrack(${dirArg})">&rsaquo;</button>
           </div>` : ''}
           <div class="actions">
-            <button class="${isPartial ? 'btn-warning' : 'btn-sync'}" onclick="syncCharacter(${jsArg(char.id)}, ${dirArg}, ${jsArg(title)})">
-              ${syncLabel}
-            </button>
-            ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Delete</button>` : ''}
-          ${trackCount > 0 ? `<button class="btn-secondary" onclick="downloadZip(${jsArg(`/api/content/${normalizedDir}/download`)}, ${jsArg(title)})">Download MP3</button>` : ''}
+            ${iconButton(isSynced && !isPartial ? 'refresh-cw' : 'hard-drive-download', syncLabel, `syncCharacter(${jsArg(char.id)}, ${dirArg}, ${jsArg(title)})`, isPartial ? 'btn-warning' : 'btn-sync')}
+            ${trackCount > 0 ? iconButton('download', 'Download as MP3', `downloadZip(${jsArg(`/api/content/${normalizedDir}/download`)}, ${jsArg(title)})`) : ''}
+            ${isSynced ? iconButton('trash-2', 'Delete from the FABA', `deleteCharacter(${dirArg})`, 'btn-danger') : ''}
           </div>
         </div>
       `;
@@ -285,6 +289,7 @@ async function syncCharacter(characterId, characterDir, characterName) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let finished = false;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -298,25 +303,36 @@ async function syncCharacter(characterId, characterDir, characterName) {
         if (!line.startsWith('data: ')) continue;
         const data = JSON.parse(line.slice(6));
 
-        updateProgress(data.step, data.message, data.detail, data.progress, data.total);
-
         if (data.step === 'done') {
+          // The last event carries the results as JSON for the page, not to be shown.
+          finished = true;
+          let results = [];
+          try {
+            results = JSON.parse(data.detail).results ?? [];
+          } catch {}
+          const failed = results.filter(r => !r.success);
           await checkFabaStatus(); // redraws the content too
-          setTimeout(hideProgress, 1500);
+          if (failed.length === 0) {
+            finishProgress('complete', document.getElementById('progress-title').textContent, document.getElementById('progress-detail').textContent);
+            closeProgressSoon(1500);
+          } else {
+            const lines = failed.map(r => `${r.filename}: ${r.error}`).join('\n');
+            finishProgress('error', `${failed.length} of ${results.length} tracks failed`, `${lines}\nPress Sync again to retry them.`);
+          }
         } else if (data.step === 'error' && !data.progress) {
-          // Only errors that stop the whole sync close the overlay. A failed track carries its
-          // track number in `progress`; the sync goes on and reports it in the final summary.
-          setTimeout(() => {
-            hideProgress();
-            alert(data.message + ': ' + data.detail);
-          }, 1000);
+          // An error that stops the whole sync. A failed track carries its track number in
+          // `progress`; the sync goes on and lists it at the end.
+          finished = true;
+          finishProgress('error', data.message, data.detail);
+        } else {
+          updateProgress(data.step, data.message, data.detail, data.progress, data.total);
         }
       }
     }
+    if (!finished) finishProgress('error', 'Sync stopped', 'The app stopped answering before the sync finished. Press Sync again to retry.');
 
   } catch (e) {
-    hideProgress();
-    alert('Error: ' + e.message);
+    finishProgress('error', 'Sync failed', e.message);
   }
 }
 
@@ -371,7 +387,16 @@ async function ejectFaba() {
 }
 
 // Progress helpers
+let progressCloseTimer = null; // closes a finished overlay; cancelled when a new task starts
+
+function closeProgressSoon(ms) {
+  clearTimeout(progressCloseTimer);
+  progressCloseTimer = setTimeout(hideProgress, ms);
+}
+
 function showProgress(step, title, stepText, detail) {
+  clearTimeout(progressCloseTimer); // a sync that just finished must not close this one
+  document.getElementById('progress-close').classList.add('hidden');
   document.getElementById('progress-title').textContent = title;
   document.getElementById('progress-step').textContent = stepText;
   document.getElementById('progress-detail').textContent = detail;
@@ -413,7 +438,26 @@ function updateProgressStatus(step) {
   statusEl.textContent = labels[step] || step;
 }
 
+// The end of a long task: the overlay stays open with its outcome and a Close button.
+function finishProgress(step, title, detail) {
+  document.getElementById('progress-title').textContent = title;
+  document.getElementById('progress-step').textContent = '';
+  document.getElementById('progress-detail').textContent = detail;
+  document.getElementById('progress-spinner').classList.add('hidden');
+  updateProgressStatus(step);
+  const close = document.getElementById('progress-close');
+  close.classList.remove('hidden');
+  document.getElementById('progress-overlay').classList.remove('hidden');
+  close.focus();
+}
+
+// Escape closes the overlay once it can be closed.
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !document.getElementById('progress-close').classList.contains('hidden')) hideProgress();
+});
+
 function hideProgress() {
+  document.getElementById('progress-close').classList.add('hidden');
   document.getElementById('progress-overlay').classList.add('hidden');
   document.getElementById('progress-spinner').classList.remove('hidden');
 }
@@ -822,11 +866,11 @@ function renderCustomFigures() {
           <button class="btn-player-nav" onclick="nextTrack(${folderArg})">&rsaquo;</button>
         </div>` : ''}
         <div class="actions">
-          <button class="btn-sync" onclick="pickCustomTracks(${idArg})">Add tracks</button>
-          <button class="btn-secondary" onclick="renameCustomFigure(${idArg})">Rename</button>
-          ${f.trackCount > 1 ? `<button class="btn-secondary" onclick="editTrackOrder(${idArg})">Order tracks</button>` : ''}
-          <button class="btn-danger" onclick="deleteCustomFigure(${idArg})">Delete</button>
-          ${f.trackCount > 0 ? `<button class="btn-secondary" onclick="downloadZip(${jsArg(`/api/custom/${f.id}/download`)}, ${jsArg(f.name)})">Download MP3</button>` : ''}
+          ${iconButton('list-plus', 'Add tracks', `pickCustomTracks(${idArg})`, 'btn-sync')}
+          ${f.trackCount > 1 ? iconButton('arrow-up-down', 'Order tracks', `editTrackOrder(${idArg})`) : ''}
+          ${iconButton('pencil', 'Rename', `renameCustomFigure(${idArg})`)}
+          ${f.trackCount > 0 ? iconButton('download', 'Download as MP3', `downloadZip(${jsArg(`/api/custom/${f.id}/download`)}, ${jsArg(f.name)})`) : ''}
+          ${iconButton('trash-2', 'Delete', `deleteCustomFigure(${idArg})`, 'btn-danger')}
         </div>
         ${orderingFigure === f.id ? `<div class="track-order-editor">
           <ol class="track-order" id="order-${escapeHtml(f.id)}"></ol>
