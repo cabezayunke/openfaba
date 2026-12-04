@@ -3,6 +3,7 @@ let fabaContents = [];
 let characterMap = {}; // folder -> { title, image }
 let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
 let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
+let customListedWithBox = false; // the names are on the box: list again when it is plugged in or out
 let customTracks = {}; // folder -> [{ audioUrl, title }], played back by the server
 let deviceTracks = {}; // 'device-' + folder -> [{ audioUrl, title }], read from the box
 let currentPlayer = null; // { audio, folder, trackIndex }
@@ -26,12 +27,13 @@ async function checkFabaStatus() {
       document.getElementById('faba-connected').classList.remove('hidden');
 
       renderFabaFolders();
-      if (customFigures.some(f => f.trackCount === null)) loadCustomFigures(); // just plugged in
+      if (!customListedWithBox) loadCustomFigures(); // just plugged in
     } else {
       dot.className = 'status-dot disconnected';
       text.textContent = 'FABA not connected';
       document.getElementById('faba-disconnected').classList.remove('hidden');
       document.getElementById('faba-connected').classList.add('hidden');
+      if (customListedWithBox) loadCustomFigures(); // just unplugged
     }
   } catch (e) {
     console.error('Error checking Faba:', e);
@@ -707,6 +709,7 @@ async function loadCustomFigures() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     customFigures = data.figures || [];
+    customListedWithBox = !!data.connected;
   } catch (e) {
     grid.textContent = 'Error loading custom figures: ' + e.message;
     return;
@@ -721,6 +724,10 @@ async function loadCustomFigures() {
   }
   renderFabaFolders();
 
+  if (!customListedWithBox) {
+    grid.innerHTML = '<p class="custom-help">Connect the FABA to see your custom figures: their names are saved on it.</p>';
+    return;
+  }
   if (customFigures.length === 0) {
     grid.innerHTML = '<p class="custom-help">No custom figures yet.</p>';
     return;
@@ -730,11 +737,10 @@ async function loadCustomFigures() {
     const folderHtml = escapeHtml(f.folder);
     const folderArg = jsArg(f.folder);
     const idArg = jsArg(f.id);
-    const tracks = f.trackCount === null ? 'connect the FABA to see its tracks' : `${f.trackCount} tracks`;
     return `
       <div class="content-item">
         <h3>${escapeHtml(f.name)}</h3>
-        <div class="meta">${folderHtml} &middot; ${escapeHtml(tracks)}</div>
+        <div class="meta">${folderHtml} &middot; ${escapeHtml(f.trackCount)} tracks</div>
         <div class="nfc-text">
           NFC tag: <code>${escapeHtml(f.nfcText)}</code>
           <button type="button" class="btn-secondary btn-small" onclick="copyNfcText(${jsArg(f.nfcText)})">Copy</button>

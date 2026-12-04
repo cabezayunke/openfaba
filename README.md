@@ -11,7 +11,7 @@ An open-source alternative to the official myFaba Desktop app for managing your 
 - **QR code scanner**: add new content by scanning its QR code or entering the code by hand
 - **Live progress**: see each track as it is downloaded and written to the device
 - **Saved login**: your login is saved locally, so you don't have to enter it again
-- **Custom figures**: put your own MP3s on the box and play them with an NFC tag you write yourself (original FABA only, not FABA+). Names are saved in `~/.faba-custom.json`
+- **Custom figures**: put your own MP3s on the box and play them with an NFC tag you write yourself (original FABA only, not FABA+). Their names are saved on the box, in `openfaba-custom.json` next to `MKI01/`
 
 ## Requirements
 
@@ -38,7 +38,7 @@ openfaba/
 ├── routes/            # One file per API area: auth, content, custom, device, sync
 ├── helpers/
 │   ├── auth.js        # Cognito login, saved login file, myFaba API client
-│   ├── custom.js      # Custom figures: IDs 5000-9998, names in ~/.faba-custom.json
+│   ├── custom.js      # Custom figures: IDs 5000-9998, names saved on the box
 │   ├── disk.js        # Where the device is mounted, eject, track folders
 │   ├── mki.js         # MP3 <-> FABA track format
 │   └── s3.js          # Track downloads from the myFaba S3 bucket
