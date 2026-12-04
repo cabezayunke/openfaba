@@ -135,6 +135,9 @@ async function loadContent() {
       fetch('/api/content/audio/0')  // 0 gets all audio
     ]);
 
+    // The session ended (Cognito refused the token refresh): back to the login form.
+    if (charRes.status === 401 || audioRes.status === 401) return checkAuthStatus();
+
     const charData = await charRes.json();
     const audioData = await audioRes.json();
 
@@ -236,6 +239,11 @@ async function syncCharacter(characterId, characterDir, characterName) {
     // Get all audio data
     const audioRes = await fetch(`/api/content/audio/${characterId}`);
     const audioData = await audioRes.json();
+
+    if (audioRes.status === 401) {
+      hideProgress();
+      return checkAuthStatus();
+    }
 
     if (!audioData.data || audioData.data.length === 0) {
       hideProgress();
