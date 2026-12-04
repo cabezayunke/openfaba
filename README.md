@@ -12,7 +12,7 @@ An open-source alternative to the official myFaba Desktop app for managing your 
 - **Live progress**: see each track as it is downloaded and written to the device
 - **Saved login**: your login is saved locally, so you don't have to enter it again
 - **Custom figures**: put your own MP3s on the box and play them with an NFC tag you write yourself (original FABA only, not FABA+). Their names are saved on the box, in `openfaba-custom.json` next to `MKI01/`
-- **Names for everything on the box**: the device list names the official figures you don't own too, with their language, from the community list of figure IDs (see Credits)
+- **Names for everything on the box**: the device list names the official figures you don't own too, with their language, from the community list of figure IDs (see Credits). Search it by name or folder, and filter it by language
 
 ## Requirements
 

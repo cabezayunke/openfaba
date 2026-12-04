@@ -116,6 +116,12 @@
         </div>
         <div class="faba-contents">
           <h3>Content on the device</h3>
+          <div class="faba-filters">
+            <input type="search" id="faba-search" placeholder="Search by name or folder" aria-label="Search the content on the device" oninput="renderFabaFolders()">
+            <select id="faba-language" aria-label="Language" onchange="renderFabaFolders()">
+              <option value="">All languages</option>
+            </select>
+          </div>
           <div class="faba-folders" id="faba-folders"></div>
         </div>
       </div>

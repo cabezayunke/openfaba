@@ -541,18 +541,37 @@ function renderFabaFolders() {
   const rank = (folder) => (characterMap[folder] || custom[folder] ? 0 : knownFigures[folder] ? 1 : 2);
   const sortedContents = [...fabaContents].sort((a, b) => rank(a.folder) - rank(b.folder));
 
-  deviceTracks = {};
-  foldersDiv.innerHTML = sortedContents.map(f => {
+  // The search matches the name, the folder and the language; the language filter
+  // keeps the figures sold in that language (some are sold in several).
+  const query = document.getElementById('faba-search').value.trim().toLowerCase();
+  const wantedLanguage = document.getElementById('faba-language').value;
+  const describe = (f) => {
     const char = characterMap[f.folder] || custom[f.folder];
     const known = knownFigures[f.folder];
-    const name = char?.title || known?.name || f.folder;
+    return { ...f, char, known, name: char?.title || known?.name || f.folder };
+  };
+  const shown = sortedContents.map(describe).filter(({ folder, known, name }) => {
+    const languages = known?.language.split(', ') ?? [];
+    if (wantedLanguage && !languages.includes(wantedLanguage)) return false;
+    return !query || [name, folder, known?.language ?? ''].some((text) => text.toLowerCase().includes(query));
+  });
+
+  // Every folder keeps its tracks, so one that is playing goes on when filtered out.
+  deviceTracks = Object.fromEntries(fabaContents.map((f) => [
+    `device-${f.folder}`,
+    Array.from({ length: f.trackCount }, (_, i) => ({
+      audioUrl: `/api/faba/tracks/${encodeURIComponent(f.folder)}/${i + 1}`,
+      title: `Track ${i + 1}`
+    }))
+  ]));
+  if (shown.length === 0) {
+    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Nothing on the device matches</p>';
+    return;
+  }
+  foldersDiv.innerHTML = shown.map(({ char, known, name, ...f }) => {
     const language = !char && known ? `<span class="faba-folder-language">${escapeHtml(known.language)}</span>` : '';
     const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
     const key = `device-${f.folder}`;
-    deviceTracks[key] = Array.from({ length: f.trackCount }, (_, i) => ({
-      audioUrl: `/api/faba/tracks/${encodeURIComponent(f.folder)}/${i + 1}`,
-      title: `Track ${i + 1}`
-    }));
     const keyHtml = escapeHtml(key);
     const keyArg = jsArg(key);
     return `
@@ -714,6 +733,9 @@ async function refreshFabaContents() {
 async function loadKnownFigures() {
   try {
     knownFigures = await (await fetch('/known-figures.json')).json();
+    const languages = new Set(Object.values(knownFigures).flatMap((figure) => figure.language.split(', ')));
+    document.getElementById('faba-language').innerHTML +=
+      [...languages].sort().map((language) => `<option>${escapeHtml(language)}</option>`).join('');
     renderFabaFolders();
   } catch (e) {
     console.error('Error loading the known figures:', e); // the list just shows folder numbers

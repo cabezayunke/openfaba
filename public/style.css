@@ -241,7 +241,8 @@ button {
   margin: 0 auto;
 }
 
-input {
+input,
+select {
   font-family: 'Nunito', sans-serif;
   padding: 11px 16px;
   border: 2px solid var(--border);
@@ -257,7 +258,8 @@ input::placeholder {
   color: var(--text-muted);
 }
 
-input:focus {
+input:focus,
+select:focus {
   outline: none;
   border-color: var(--teal);
   background: white;
@@ -784,6 +786,24 @@ input:focus {
 
 .custom-new input[type="text"] {
   flex: 1 1 200px;
+}
+
+/* Search and language filter above the device folder list */
+.faba-filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.faba-filters input,
+.faba-filters select {
+  padding: 7px 12px;
+  font-size: 0.82rem;
+}
+
+.faba-filters input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Player in the device folder list: a compact mini-player */
