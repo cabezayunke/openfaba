@@ -1021,6 +1021,8 @@ function createCustomFigure(event) {
   event.preventDefault();
   const nameInput = document.getElementById('custom-name');
   const filesInput = document.getElementById('custom-files');
+  // A browser can keep the picked files across a reload without telling the page.
+  if (!trackOrders.new || trackOrders.new.length !== filesInput.files.length) pickNewFigureFiles({ target: filesInput });
   return changeCustomFigures(async () => {
     const figure = await customRequest('POST', '/api/custom', { name: nameInput.value });
     await uploadCustomTracks(figure, trackOrders.new.map(item => newFigureFiles[item.value]), 1);

@@ -71,6 +71,22 @@ it('lets the tracks of a new figure be put in order before it is created', async
   }
 });
 
+it('creates a figure in file name order when the files were picked before the page loaded', async () => {
+  const { dom, window, document, requests } = openPage();
+  try {
+    await waitFor(() => document.querySelector('#custom-grid .content-item'));
+    const files = ['b.mp3', 'a.mp3'].map((name) => new window.File([name], name, { type: 'audio/mpeg' }));
+    Object.defineProperty(document.getElementById('custom-files'), 'files', { value: files }); // no change event
+    document.getElementById('custom-name').value = 'New';
+
+    await window.createCustomFigure(new window.Event('submit'));
+
+    expect(requests.filter((r) => r.method === 'PUT').map((r) => r.body.name)).toEqual(['a.mp3', 'b.mp3']);
+  } finally {
+    dom.window.close();
+  }
+});
+
 it("reorders an existing figure's tracks, shown by their titles", async () => {
   const { dom, window, document, requests, names, move } = openPage();
   try {
