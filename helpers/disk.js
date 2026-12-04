@@ -4,7 +4,7 @@
 // ('linux', 'win32') with the drive's mount path and an eject command.
 import { execFile } from 'child_process';
 import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 const PLATFORMS = {
@@ -153,6 +153,25 @@ export async function writeTrack(characterDir, trackNumber, data) {
   const path = trackPath(characterDir, trackNumber);
   await mkdir(characterDirPath(characterDir), { recursive: true });
   await writeFile(path, data);
+  forgetFolderScan();
+}
+
+// Writes several tracks at once, e.g. to put a figure's tracks in a new order. Every
+// new file is written beside the old ones first (CP01.MKI.new, which the box ignores)
+// and only then renamed over them, so unplugging the box while writing loses nothing.
+export async function replaceTracks(characterDir, tracks) {
+  const paths = tracks.map(({ number }) => trackPath(characterDir, number));
+  const written = [];
+  try {
+    for (const [i, { data }] of tracks.entries()) {
+      await writeFile(`${paths[i]}.new`, data);
+      written.push(`${paths[i]}.new`);
+    }
+  } catch (e) {
+    for (const file of written) await rm(file, { force: true });
+    throw e;
+  }
+  for (const path of paths) await rename(`${path}.new`, path);
   forgetFolderScan();
 }
 

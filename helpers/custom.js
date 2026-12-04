@@ -75,13 +75,41 @@ export const addFigure = (name, isTaken) =>
 
 // Saves a figure from a backup under its old ID, so its NFC tag still plays it.
 // False when that ID is already used here or `isTaken(id)` (a folder on the box).
-export const restoreFigure = (id, name, isTaken) =>
+export const restoreFigure = (id, name, tracks, isTaken) =>
   oneAtATime(async () => {
     const figures = await load();
     if (figures[id] || isTaken(id)) return false;
-    figures[id] = { name };
+    figures[id] = tracks.some(Boolean) ? { name, tracks } : { name };
     await save(figures);
     return true;
+  });
+
+// Each track's title (the name of the MP3 it came from), so the tracks can be told
+// apart when putting them in order. Figures made before titles were kept have none.
+export const setTrackTitle = (id, number, title) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    const tracks = figures[id].tracks ?? [];
+    while (tracks.length < number - 1) tracks.push(null);
+    tracks[number - 1] = title;
+    figures[id].tracks = tracks;
+    await save(figures);
+  });
+
+// `order` lists the old track numbers in their new order: [3, 1, 2] moves track 3 first.
+export const setTrackOrder = (id, order) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    const tracks = figures[id].tracks ?? [];
+    figures[id].tracks = order.map((n) => tracks[n - 1] ?? null);
+    await save(figures);
+  });
+
+export const clearTrackTitles = (id) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    delete figures[id].tracks;
+    await save(figures);
   });
 
 export const renameFigure = (id, name) =>

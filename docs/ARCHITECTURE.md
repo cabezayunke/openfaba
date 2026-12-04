@@ -123,7 +123,8 @@ errors answer JSON.
 
 ```
 GET /api/custom
-  Response: { connected, figures: [{ id, name, folder, nfcText, trackCount }] }
+  Response: { connected, figures: [{ id, name, folder, nfcText, trackCount, tracks }] }
+  tracks: each track's title (its MP3's file name), or null if uploaded without one.
 
 POST /api/custom                       (needs the box)
   Body: { name }
@@ -138,9 +139,14 @@ DELETE /api/custom/:id                 (needs the box)
 DELETE /api/custom/:id/tracks          (needs the box)
   Removes every track, keeping the figure.
 
-PUT /api/custom/:id/tracks/:number     (needs the box)
+PUT /api/custom/:id/tracks/:number[?title=…]  (needs the box)
   Body: the MP3 file, Content-Type: audio/mpeg, up to 100 MB. :number is 1-99.
   Converted to the box's format (helpers/mki.js) and saved as CPnn.MKI.
+
+PUT /api/custom/:id/order              (needs the box)
+  Body: { order: [3, 1, 2] }, the old track numbers in their new order.
+  Moved tracks are rewritten with their new title tag (K5000CP01…): new files are
+  written as CPnn.MKI.new first, then renamed over the old ones, so a failure loses nothing.
 
 GET /api/custom/:id/download           (needs the box)
   The figure's tracks as a zip of MP3s.

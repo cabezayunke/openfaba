@@ -26,7 +26,7 @@ describe('creating a custom figure', () => {
     const res = await create();
 
     expect(res.status).toBe(201);
-    expect(res.body).toEqual({ id: '5000', name: 'Bedtime songs', folder: 'K5000', nfcText: '02190530500000', trackCount: 0 });
+    expect(res.body).toEqual({ id: '5000', name: 'Bedtime songs', folder: 'K5000', nfcText: '02190530500000', trackCount: 0, tracks: [] });
     expect(JSON.parse(readFileSync(customFile, 'utf8'))).toEqual({ figures: { 5000: { name: 'Bedtime songs' } } });
     expect(existsSync(join(mount, 'K5000'))).toBe(true);
   });
@@ -156,8 +156,8 @@ describe('listing, renaming and deleting', () => {
     expect(res.body).toEqual({
       connected: true,
       figures: [
-        { id: '5000', name: 'Songs', folder: 'K5000', nfcText: '02190530500000', trackCount: 0 },
-        { id: '5001', name: 'Stories', folder: 'K5001', nfcText: '02190530500100', trackCount: 1 },
+        { id: '5000', name: 'Songs', folder: 'K5000', nfcText: '02190530500000', trackCount: 0, tracks: [] },
+        { id: '5001', name: 'Stories', folder: 'K5001', nfcText: '02190530500100', trackCount: 1, tracks: [null] },
       ],
     });
   });

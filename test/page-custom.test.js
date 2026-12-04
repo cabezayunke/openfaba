@@ -39,9 +39,9 @@ it('adds tracks after the existing ones, in natural file name order', async () =
     await window.addCustomTracks({ target: { files, value: 'picked' } });
 
     expect(requests.filter((r) => r.method === 'PUT')).toEqual([
-      { method: 'PUT', path: '/api/custom/5000/tracks/3', body: 'a.mp3' },
-      { method: 'PUT', path: '/api/custom/5000/tracks/4', body: 'b2.mp3' },
-      { method: 'PUT', path: '/api/custom/5000/tracks/5', body: 'b10.mp3' },
+      { method: 'PUT', path: '/api/custom/5000/tracks/3?title=a', body: 'a.mp3' },
+      { method: 'PUT', path: '/api/custom/5000/tracks/4?title=b2', body: 'b2.mp3' },
+      { method: 'PUT', path: '/api/custom/5000/tracks/5?title=b10', body: 'b10.mp3' },
     ]);
     expect(scriptErrors).toEqual([]);
   } finally {

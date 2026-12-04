@@ -800,6 +800,35 @@ select:focus {
   flex: 1 1 200px;
 }
 
+/* Track order lists: the new figure's MP3s, and a figure's tracks when reordering */
+.track-order {
+  flex-basis: 100%;
+  margin: 10px 0 0;
+  padding-left: 1.6em;
+  font-size: 0.82rem;
+}
+
+.track-order li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.track-order-name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.track-order .btn-player-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.track-order-editor {
+  margin-top: 10px;
+}
+
 /* Search and language filter above the device folder list */
 .faba-filters {
   display: flex;
