@@ -1,0 +1,637 @@
+let fabaConnected = false;
+let fabaContents = [];
+let characterMap = {}; // folder -> { title, image }
+let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
+let currentPlayer = null; // { audio, folder, trackIndex }
+
+// Check Faba status on load
+async function checkFabaStatus() {
+  try {
+    const res = await fetch('/api/faba/status');
+    const data = await res.json();
+
+    fabaConnected = data.connected;
+    fabaContents = data.contents || [];
+
+    const dot = document.getElementById('faba-status-dot');
+    const text = document.getElementById('faba-status-text');
+
+    if (fabaConnected) {
+      dot.className = 'status-dot connected';
+      text.textContent = 'FABA collegato';
+      document.getElementById('faba-disconnected').classList.add('hidden');
+      document.getElementById('faba-connected').classList.remove('hidden');
+
+      renderFabaFolders();
+    } else {
+      dot.className = 'status-dot disconnected';
+      text.textContent = 'FABA non collegato';
+      document.getElementById('faba-disconnected').classList.remove('hidden');
+      document.getElementById('faba-connected').classList.add('hidden');
+    }
+  } catch (e) {
+    console.error('Error checking Faba:', e);
+  }
+}
+
+// Check auth status
+async function checkAuthStatus() {
+  try {
+    const res = await fetch('/api/auth/status');
+    const data = await res.json();
+
+    const dot = document.getElementById('auth-status-dot');
+    const text = document.getElementById('auth-status-text');
+
+    if (data.authenticated) {
+      dot.className = 'status-dot connected';
+      text.textContent = 'Connesso';
+      document.getElementById('login-card').classList.add('hidden');
+      document.getElementById('content-card').classList.remove('hidden');
+      document.getElementById('logout-btn').classList.remove('hidden');
+      loadContent();
+    } else {
+      dot.className = 'status-dot disconnected';
+      text.textContent = 'Non connesso';
+      document.getElementById('login-card').classList.remove('hidden');
+      document.getElementById('content-card').classList.add('hidden');
+      document.getElementById('logout-btn').classList.add('hidden');
+    }
+  } catch (e) {
+    console.error('Error checking auth:', e);
+  }
+}
+
+// Login
+async function login(event) {
+  event.preventDefault();
+
+  const email = document.getElementById('email').value;
+  const password = document.getElementById('password').value;
+  const errorDiv = document.getElementById('login-error');
+
+  errorDiv.classList.add('hidden');
+  showProgress('prepare', 'Accesso in corso...', 'Verifica credenziali', '');
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+
+    const data = await res.json();
+
+    if (data.success) {
+      await checkAuthStatus();
+    } else {
+      errorDiv.textContent = data.error || 'Login failed';
+      errorDiv.classList.remove('hidden');
+    }
+  } catch {
+    errorDiv.textContent = 'Connection error';
+    errorDiv.classList.remove('hidden');
+  }
+
+  hideProgress();
+}
+
+// Logout
+async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  await checkAuthStatus();
+}
+
+// Values from the myFaba API and from device folder names are inserted into HTML,
+// so escape them: a title like <img onerror=...> must render as text, not run.
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// A string argument for an inline onclick: JSON-quote it for JS, then escape it for the attribute.
+function jsArg(value) {
+  return escapeHtml(JSON.stringify(String(value ?? '')));
+}
+
+// Normalize characterDir: K128 -> K0128
+function normalizeCharDir(dir) {
+  if (!dir) return dir;
+  const match = dir.match(/^K(\d+)$/);
+  if (match) {
+    return 'K' + match[1].padStart(4, '0');
+  }
+  return dir;
+}
+
+// Load content
+async function loadContent() {
+  const grid = document.getElementById('content-grid');
+  const errorDiv = document.getElementById('content-error');
+
+  try {
+    // Fetch both characters and audio data in parallel
+    const [charRes, audioRes] = await Promise.all([
+      fetch('/api/content/characters'),
+      fetch('/api/content/audio/0')  // 0 gets all audio
+    ]);
+
+    const charData = await charRes.json();
+    const audioData = await audioRes.json();
+
+    if (!charData.data || charData.data.length === 0) {
+      grid.innerHTML = '<p>Nessun contenuto trovato nel tuo account.</p>';
+      return;
+    }
+
+    // Build track count and audio map from audio data
+    const trackCounts = {};
+    audioMap = {};
+    if (audioData.data) {
+      for (const group of audioData.data) {
+        const dir = normalizeCharDir(group.characterDir);
+        trackCounts[dir] = group.chapters?.length || 0;
+        audioMap[dir] = group.chapters || [];
+      }
+    }
+
+    // Build character map for faba folder display
+    characterMap = {};
+    for (const char of charData.data) {
+      const dir = normalizeCharDir(char.characterDir);
+      characterMap[dir] = {
+        title: char.title || char.character || 'Senza titolo',
+        image: char.daCharacterImage || char.characterImage || ''
+      };
+    }
+    renderFabaFolders();
+
+    // Sort: owned (have audio tracks) first
+    const sortedChars = [...charData.data].sort((a, b) => {
+      const aOwned = trackCounts[normalizeCharDir(a.characterDir)] ? 1 : 0;
+      const bOwned = trackCounts[normalizeCharDir(b.characterDir)] ? 1 : 0;
+      return bOwned - aOwned;
+    });
+
+    grid.innerHTML = sortedChars.map(char => {
+      const normalizedDir = normalizeCharDir(char.characterDir);
+      const fabaEntry = fabaContents.find(f => f.folder === normalizedDir);
+      const isSynced = !!fabaEntry;
+      const title = char.title || char.character || 'Senza titolo';
+      const trackCount = trackCounts[normalizedDir] || 0;
+      const deviceTracks = fabaEntry ? fabaEntry.trackCount : 0;
+      const isPartial = isSynced && trackCount > 0 && deviceTracks < trackCount;
+
+      let badgeHtml = '';
+      if (isPartial) {
+        badgeHtml = `<div class="synced-badge partial">${deviceTracks}/${trackCount} tracce sul dispositivo</div>`;
+      } else if (isSynced) {
+        badgeHtml = '<div class="synced-badge">Sul dispositivo</div>';
+      }
+
+      let syncLabel = 'Sincronizza';
+      if (isPartial) syncLabel = 'Ri-sincronizza';
+      else if (isSynced) syncLabel = 'Aggiorna';
+
+      const dirHtml = escapeHtml(normalizedDir);
+      const dirArg = jsArg(normalizedDir);
+      return `
+        <div class="content-item">
+          <img src="${escapeHtml(char.daCharacterImage || char.characterImage || 'https://via.placeholder.com/80')}" alt="${escapeHtml(title)}">
+          <h3>${escapeHtml(title)}</h3>
+          <div class="meta">
+            ${dirHtml}${trackCount ? ` &middot; ${trackCount} tracce` : ''}
+          </div>
+          ${badgeHtml}
+          ${trackCount > 0 ? `<div class="mini-player" id="player-${dirHtml}">
+            <button class="btn-play" onclick="togglePlay(${dirArg})">&#9654;</button>
+            <span class="player-track-name" id="player-track-${dirHtml}">Traccia 1/${trackCount}</span>
+            <button class="btn-player-nav" onclick="prevTrack(${dirArg})">&lsaquo;</button>
+            <button class="btn-player-nav" onclick="nextTrack(${dirArg})">&rsaquo;</button>
+          </div>` : ''}
+          <div class="actions">
+            <button class="${isPartial ? 'btn-warning' : 'btn-sync'}" onclick="syncCharacter(${jsArg(char.id)}, ${dirArg}, ${jsArg(title)})">
+              ${syncLabel}
+            </button>
+            ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Elimina</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    errorDiv.textContent = 'Error loading content: ' + e.message;
+    errorDiv.classList.remove('hidden');
+  }
+}
+
+// Sync character with SSE progress
+async function syncCharacter(characterId, characterDir, characterName) {
+  if (!fabaConnected) {
+    alert('Connect the FABA before syncing!');
+    return;
+  }
+
+  showProgress('prepare', `Sincronizzazione "${characterName}"`, 'Recupero informazioni dal server...', '');
+
+  try {
+    // Get all audio data
+    const audioRes = await fetch(`/api/content/audio/${characterId}`);
+    const audioData = await audioRes.json();
+
+    if (!audioData.data || audioData.data.length === 0) {
+      hideProgress();
+      alert('No audio tracks found.');
+      return;
+    }
+
+    // Find the correct content group by characterDir
+    const contentGroup = audioData.data.find(g => g.characterDir === characterDir);
+
+    if (!contentGroup?.chapters || contentGroup.chapters.length === 0) {
+      hideProgress();
+      alert(`No tracks found for ${characterDir}. Available: ${audioData.data.map(g => g.characterDir).join(', ')}`);
+      return;
+    }
+
+    const tracks = contentGroup.chapters;
+
+    // Use fetch with streaming POST for sync progress
+    const response = await fetch('/api/sync/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ characterDir, tracks })
+    });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+
+        updateProgress(data.step, data.message, data.detail, data.progress, data.total);
+
+        if (data.step === 'done') {
+          await checkFabaStatus();
+          await loadContent();
+          setTimeout(hideProgress, 1500);
+        } else if (data.step === 'error' && !data.progress) {
+          // Only errors that stop the whole sync close the overlay. A failed track carries its
+          // track number in `progress`; the sync goes on and reports it in the final summary.
+          setTimeout(() => {
+            hideProgress();
+            alert(data.message + ': ' + data.detail);
+          }, 1000);
+        }
+      }
+    }
+
+  } catch (e) {
+    hideProgress();
+    alert('Error: ' + e.message);
+  }
+}
+
+// Delete character from device
+async function deleteCharacter(folder) {
+  if (!confirm(`Vuoi eliminare il contenuto dalla cartella ${folder}?`)) {
+    return;
+  }
+
+  showProgress('prepare', 'Eliminazione...', `Rimozione contenuto da ${folder}`, '');
+
+  try {
+    const res = await fetch(`/api/sync/character/${folder}`, { method: 'DELETE' });
+    const data = await res.json();
+
+    if (data.success) {
+      await checkFabaStatus();
+      await loadContent();
+      alert('Contenuto eliminato!');
+    } else {
+      alert('Error: ' + data.error);
+    }
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+
+  hideProgress();
+}
+
+// Eject Faba
+async function ejectFaba() {
+  if (!confirm('Vuoi espellere il FABA in modo sicuro?')) {
+    return;
+  }
+
+  showProgress('prepare', 'Espulsione...', 'Smontaggio del dispositivo', '');
+
+  try {
+    const res = await fetch('/api/faba/eject', { method: 'POST' });
+    const data = await res.json();
+
+    if (data.success) {
+      await checkFabaStatus();
+      alert('FABA espulso! Puoi scollegarlo.');
+    } else {
+      alert('Error: ' + data.error);
+    }
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+
+  hideProgress();
+}
+
+// Progress helpers
+function showProgress(step, title, stepText, detail) {
+  document.getElementById('progress-title').textContent = title;
+  document.getElementById('progress-step').textContent = stepText;
+  document.getElementById('progress-detail').textContent = detail;
+  document.getElementById('progress-bar').style.width = '0%';
+  document.getElementById('progress-spinner').classList.remove('hidden');
+  updateProgressStatus(step);
+  document.getElementById('progress-overlay').classList.remove('hidden');
+}
+
+function updateProgress(step, message, detail, progress, total) {
+  document.getElementById('progress-title').textContent = message;
+  document.getElementById('progress-step').textContent = total > 0 ? `${progress} di ${total}` : '';
+  document.getElementById('progress-detail').textContent = detail;
+
+  if (total > 0) {
+    const percent = Math.round((progress / total) * 100);
+    document.getElementById('progress-bar').style.width = percent + '%';
+  }
+
+  updateProgressStatus(step);
+
+  if (step === 'complete') {
+    document.getElementById('progress-spinner').classList.add('hidden');
+  }
+}
+
+function updateProgressStatus(step) {
+  const statusEl = document.getElementById('progress-status');
+  statusEl.className = 'progress-status ' + step;
+
+  const labels = {
+    prepare: 'Preparazione',
+    download: 'Download',
+    write: 'Scrittura',
+    complete: 'Completato',
+    error: 'Error',
+    done: 'Fatto'
+  };
+  statusEl.textContent = labels[step] || step;
+}
+
+function hideProgress() {
+  document.getElementById('progress-overlay').classList.add('hidden');
+  document.getElementById('progress-spinner').classList.remove('hidden');
+}
+
+// Audio player
+function togglePlay(folder) {
+  const tracks = audioMap[folder];
+  if (!tracks || tracks.length === 0) return;
+
+  // If already playing this folder, pause/resume
+  if (currentPlayer && currentPlayer.folder === folder) {
+    if (currentPlayer.audio.paused) {
+      currentPlayer.audio.play();
+      updatePlayButton(folder, true);
+    } else {
+      currentPlayer.audio.pause();
+      updatePlayButton(folder, false);
+    }
+    return;
+  }
+
+  // Stop any current playback
+  stopPlayer();
+
+  // Start new playback
+  playTrack(folder, 0);
+}
+
+function playTrack(folder, index) {
+  const tracks = audioMap[folder];
+  if (!tracks || index < 0 || index >= tracks.length) return;
+
+  stopPlayer();
+
+  const track = tracks[index];
+  const url = track.audioUrlMP3 || track.audioUrl;
+  if (!url) return;
+
+  const audio = new Audio(url);
+  currentPlayer = { audio, folder, trackIndex: index };
+
+  audio.addEventListener('ended', () => {
+    if (index + 1 < tracks.length) {
+      playTrack(folder, index + 1);
+    } else {
+      stopPlayer();
+    }
+  });
+
+  audio.play();
+  updatePlayButton(folder, true);
+  updateTrackLabel(folder, index);
+}
+
+function prevTrack(folder) {
+  if (currentPlayer && currentPlayer.folder === folder) {
+    playTrack(folder, Math.max(0, currentPlayer.trackIndex - 1));
+  } else {
+    playTrack(folder, 0);
+  }
+}
+
+function nextTrack(folder) {
+  const tracks = audioMap[folder];
+  if (!tracks) return;
+  if (currentPlayer && currentPlayer.folder === folder) {
+    const next = currentPlayer.trackIndex + 1;
+    if (next < tracks.length) {
+      playTrack(folder, next);
+    }
+  } else {
+    playTrack(folder, 0);
+  }
+}
+
+function stopPlayer() {
+  if (currentPlayer) {
+    currentPlayer.audio.pause();
+    currentPlayer.audio.src = '';
+    updatePlayButton(currentPlayer.folder, false);
+    currentPlayer = null;
+  }
+}
+
+function updatePlayButton(folder, playing) {
+  const btn = document.querySelector(`#player-${folder} .btn-play`);
+  if (!btn) return;
+  btn.innerHTML = playing ? '&#9646;&#9646;' : '&#9654;';
+  btn.classList.toggle('playing', playing);
+}
+
+function updateTrackLabel(folder, index) {
+  const label = document.getElementById(`player-track-${folder}`);
+  if (!label) return;
+  const tracks = audioMap[folder];
+  const track = tracks[index];
+  const name = track.title || `Traccia ${index + 1}`;
+  label.textContent = `${name} (${index + 1}/${tracks.length})`;
+}
+
+// Render faba folders with character names
+function renderFabaFolders() {
+  const foldersDiv = document.getElementById('faba-folders');
+  if (!foldersDiv) return;
+
+  if (fabaContents.length === 0) {
+    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Nessun contenuto sul dispositivo</p>';
+    return;
+  }
+
+  const sortedContents = [...fabaContents].sort((a, b) => {
+    const aKnown = characterMap[a.folder] ? 1 : 0;
+    const bKnown = characterMap[b.folder] ? 1 : 0;
+    return bKnown - aKnown;
+  });
+
+  foldersDiv.innerHTML = sortedContents.map(f => {
+    const char = characterMap[f.folder];
+    const name = char ? char.title : f.folder;
+    const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
+    return `
+      <div class="faba-folder">
+        ${img}
+        <span class="faba-folder-name">${escapeHtml(name)}</span>
+        <span class="track-count">${escapeHtml(f.trackCount)} tracce</span>
+        <button class="faba-folder-delete" onclick="deleteCharacter(${jsArg(f.folder)})" title="Elimina dal dispositivo">&times;</button>
+      </div>
+    `;
+  }).join('');
+}
+
+// QR Scanner
+let html5QrCode = null;
+
+function openQrScanner() {
+  document.getElementById('qr-modal').classList.remove('hidden');
+  document.getElementById('qr-result').classList.add('hidden');
+  document.getElementById('manual-code').value = '';
+  switchQrTab('camera');
+}
+
+function closeQrScanner() {
+  stopQrScanner();
+  document.getElementById('qr-modal').classList.add('hidden');
+}
+
+function switchQrTab(tab) {
+  document.getElementById('tab-camera').classList.toggle('active', tab === 'camera');
+  document.getElementById('tab-manual').classList.toggle('active', tab === 'manual');
+  document.getElementById('qr-camera-section').classList.toggle('hidden', tab !== 'camera');
+  document.getElementById('qr-manual-section').classList.toggle('hidden', tab !== 'manual');
+  document.getElementById('qr-submit-btn').classList.toggle('hidden', tab === 'camera');
+
+  if (tab === 'camera') {
+    startQrScanner();
+  } else {
+    stopQrScanner();
+    document.getElementById('manual-code').focus();
+  }
+}
+
+function startQrScanner() {
+  if (html5QrCode) return;
+
+  html5QrCode = new Html5Qrcode("qr-reader");
+  html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 250, height: 250 } },
+    onQrCodeSuccess,
+    () => {} // ignore errors
+  ).catch(err => {
+    console.error("Camera error:", err);
+    showQrResult(false, "Can't access the camera. Use manual entry instead.");
+    switchQrTab('manual');
+  });
+}
+
+function stopQrScanner() {
+  if (html5QrCode) {
+    html5QrCode.stop().catch(() => {});
+    html5QrCode = null;
+  }
+}
+
+async function onQrCodeSuccess(decodedText) {
+  stopQrScanner();
+  await registerCode(decodedText);
+}
+
+async function submitManualCode() {
+  const code = document.getElementById('manual-code').value.trim().toUpperCase();
+  if (!code) {
+    showQrResult(false, "Inserisci un codice");
+    return;
+  }
+  await registerCode(code);
+}
+
+async function registerCode(code) {
+  showQrResult(null, "Registrazione in corso...");
+
+  try {
+    const res = await fetch('/api/content/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    });
+
+    const data = await res.json();
+
+    if (data.success) {
+      showQrResult(true, "Contenuto registrato con successo!");
+      await loadContent();
+      setTimeout(closeQrScanner, 2000);
+    } else {
+      showQrResult(false, data.error || "Invalid code");
+      // Restart scanner for camera mode
+      if (!document.getElementById('qr-camera-section').classList.contains('hidden')) {
+        setTimeout(startQrScanner, 1500);
+      }
+    }
+  } catch (e) {
+    showQrResult(false, "Error: " + e.message);
+  }
+}
+
+function showQrResult(success, message) {
+  const el = document.getElementById('qr-result');
+  el.classList.remove('hidden', 'success', 'error');
+  if (success === true) el.classList.add('success');
+  else if (success === false) el.classList.add('error');
+  el.textContent = message;
+}
+
+// Initialize
+checkFabaStatus();
+checkAuthStatus();
+
+// Poll Faba status every 5 seconds
+setInterval(checkFabaStatus, 5000);

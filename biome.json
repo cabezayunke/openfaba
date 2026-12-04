@@ -30,7 +30,8 @@
 	"overrides": [
 		{
 			"includes": [
-				"public/**/*.html"
+				"public/**/*.html",
+				"public/app.js"
 			],
 			"linter": {
 				"rules": {

@@ -1,7 +1,7 @@
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { readFileSync } from 'fs';
+import { pageHtml } from './page.js';
 
-const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const html = pageHtml();
 
 // Data a hostile or broken myFaba API (or a crafted device folder) could return.
 // Each one tries to break out of HTML text, an attribute, or a quoted onclick argument.
