@@ -764,6 +764,9 @@ setTimeout(pollFabaStatus, 5000);
 const customNames = () => Object.fromEntries(customFigures.map(f => [f.folder, { title: f.name }]));
 const byFileName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 let addTracksTo = null; // the figure the hidden file picker adds tracks to
+let newFigureFiles = []; // the MP3s picked for a new figure, in the order they will play
+let orderingFigure = null; // the ID of the figure whose track order is being edited
+const trackOrders = {}; // order list key -> [{ label, value }], in the order shown
 
 async function loadCustomFigures() {
   const grid = document.getElementById('custom-grid');
@@ -786,7 +789,11 @@ async function loadCustomFigures() {
     }));
   }
   renderFabaFolders();
+  renderCustomFigures();
+}
 
+function renderCustomFigures() {
+  const grid = document.getElementById('custom-grid');
   if (!customListedWithBox) {
     grid.innerHTML = '<p class="custom-help">Connect the FABA to see your custom figures: their names are saved on it.</p>';
     return;
@@ -817,12 +824,81 @@ async function loadCustomFigures() {
         <div class="actions">
           <button class="btn-sync" onclick="pickCustomTracks(${idArg})">Add tracks</button>
           <button class="btn-secondary" onclick="renameCustomFigure(${idArg})">Rename</button>
+          ${f.trackCount > 1 ? `<button class="btn-secondary" onclick="editTrackOrder(${idArg})">Order tracks</button>` : ''}
           <button class="btn-danger" onclick="deleteCustomFigure(${idArg})">Delete</button>
           ${f.trackCount > 0 ? `<button class="btn-secondary" onclick="downloadZip(${jsArg(`/api/custom/${f.id}/download`)}, ${jsArg(f.name)})">Download MP3</button>` : ''}
         </div>
+        ${orderingFigure === f.id ? `<div class="track-order-editor">
+          <ol class="track-order" id="order-${escapeHtml(f.id)}"></ol>
+          <div class="actions">
+            <button class="btn-sync" onclick="saveTrackOrder(${idArg})">Save order</button>
+            <button class="btn-secondary" onclick="cancelTrackOrder()">Cancel</button>
+          </div>
+        </div>` : ''}
       </div>
     `;
   }).join('');
+  if (orderingFigure && trackOrders[orderingFigure]) renderTrackOrder(orderingFigure);
+}
+
+// A list of tracks with buttons to move each one up or down.
+function renderTrackOrder(key, focus) {
+  const list = document.getElementById(`order-${key}`);
+  if (!list) return;
+  const items = trackOrders[key];
+  const keyArg = jsArg(key);
+  list.innerHTML = items.map((item, i) => `
+    <li>
+      <span class="track-order-name">${escapeHtml(item.label)}</span>
+      <button type="button" class="btn-player-nav" onclick="moveTrack(${keyArg}, ${i}, -1)" aria-label="Move ${escapeHtml(item.label)} up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
+      <button type="button" class="btn-player-nav" onclick="moveTrack(${keyArg}, ${i}, 1)" aria-label="Move ${escapeHtml(item.label)} down" ${i === items.length - 1 ? 'disabled' : ''}>&darr;</button>
+    </li>
+  `).join('');
+  // Keep the keyboard on the track that moved, so it can be moved again.
+  if (focus) list.children[focus.index]?.querySelectorAll('button')[focus.delta < 0 ? 0 : 1]?.focus();
+}
+
+function moveTrack(key, index, delta) {
+  const items = trackOrders[key];
+  const to = index + delta;
+  if (to < 0 || to >= items.length) return;
+  [items[index], items[to]] = [items[to], items[index]];
+  const atEdge = to === 0 || to === items.length - 1;
+  renderTrackOrder(key, { index: to, delta: atEdge ? -delta : delta });
+}
+
+const trackLabel = (name) => name.replace(/\.mp3$/i, '');
+
+function pickNewFigureFiles(event) {
+  newFigureFiles = [...event.target.files].sort(byFileName);
+  trackOrders.new = newFigureFiles.map((file, i) => ({ label: trackLabel(file.name), value: i }));
+  document.getElementById('order-new').hidden = newFigureFiles.length < 2;
+  renderTrackOrder('new');
+}
+
+function editTrackOrder(id) {
+  const figure = customFigures.find(f => f.id === id);
+  orderingFigure = id;
+  trackOrders[id] = Array.from({ length: figure.trackCount }, (_, i) => ({
+    label: figure.tracks?.[i] || `Track ${i + 1}`,
+    value: i + 1
+  }));
+  renderCustomFigures();
+}
+
+function cancelTrackOrder() {
+  orderingFigure = null;
+  renderCustomFigures();
+}
+
+function saveTrackOrder(id) {
+  const figure = customFigures.find(f => f.id === id);
+  const order = trackOrders[id].map(item => item.value);
+  return changeCustomFigures(async () => {
+    showProgress('write', `Reordering "${figure.name}"`, '', 'Rewriting the moved tracks on the FABA');
+    await customRequest('PUT', `/api/custom/${id}/order`, { order });
+    orderingFigure = null;
+  });
 }
 
 // Downloads a zip the server builds. Fetched first, so an error shows a message
@@ -901,9 +977,9 @@ async function customRequest(method, path, body) {
   return data;
 }
 
-// Uploads the files as tracks firstNumber, firstNumber + 1..., in file name order.
-async function uploadCustomTracks(figure, files, firstNumber) {
-  const sorted = [...files].sort(byFileName);
+// Uploads the files as tracks firstNumber, firstNumber + 1..., in the order given,
+// each titled with its file name so it can be told apart when ordering.
+async function uploadCustomTracks(figure, sorted, firstNumber) {
   if (firstNumber + sorted.length - 1 > 99) {
     throw new Error(`A figure holds at most 99 tracks; "${figure.name}" has ${firstNumber - 1}.`);
   }
@@ -911,7 +987,7 @@ async function uploadCustomTracks(figure, files, firstNumber) {
   for (let i = 0; i < sorted.length; i++) {
     const number = firstNumber + i;
     updateProgress('write', `Writing "${figure.name}" to FABA`, `Track ${number}: ${sorted[i].name}`, i, sorted.length);
-    const res = await fetch(`/api/custom/${figure.id}/tracks/${number}`, {
+    const res = await fetch(`/api/custom/${figure.id}/tracks/${number}?title=${encodeURIComponent(trackLabel(sorted[i].name))}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'audio/mpeg' },
       body: sorted[i]
@@ -947,9 +1023,12 @@ function createCustomFigure(event) {
   const filesInput = document.getElementById('custom-files');
   return changeCustomFigures(async () => {
     const figure = await customRequest('POST', '/api/custom', { name: nameInput.value });
-    await uploadCustomTracks(figure, filesInput.files, 1);
+    await uploadCustomTracks(figure, trackOrders.new.map(item => newFigureFiles[item.value]), 1);
     nameInput.value = '';
     filesInput.value = '';
+    newFigureFiles = [];
+    trackOrders.new = [];
+    document.getElementById('order-new').hidden = true;
   });
 }
 
@@ -963,7 +1042,7 @@ function addCustomTracks(event) {
   const files = [...event.target.files];
   event.target.value = '';
   if (!figure || files.length === 0) return;
-  return changeCustomFigures(() => uploadCustomTracks(figure, files, (figure.trackCount || 0) + 1));
+  return changeCustomFigures(() => uploadCustomTracks(figure, files.sort(byFileName), (figure.trackCount || 0) + 1));
 }
 
 async function renameCustomFigure(id) {

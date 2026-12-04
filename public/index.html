@@ -90,12 +90,13 @@
     <!-- Custom Figures Card -->
     <div class="card" id="custom-card">
       <h2>Custom figures</h2>
-      <p class="custom-help">Your own MP3s, played by an NFC tag you write yourself: write the figure's tag text as a text record on an NTAG213 or NTAG215 tag, with a phone app such as NFC Tools. Tracks play in file name order.</p>
+      <p class="custom-help">Your own MP3s, played by an NFC tag you write yourself: write the figure's tag text as a text record on an NTAG213 or NTAG215 tag, with a phone app such as NFC Tools. Tracks start in file name order: move them up or down before creating the figure, or later with Order tracks.</p>
       <div class="content-grid" id="custom-grid"></div>
       <form class="custom-new" onsubmit="createCustomFigure(event)">
         <input type="text" id="custom-name" placeholder="Name, e.g. Bedtime songs" maxlength="60" required>
-        <input type="file" id="custom-files" accept=".mp3,audio/mpeg" multiple required>
+        <input type="file" id="custom-files" accept=".mp3,audio/mpeg" multiple required onchange="pickNewFigureFiles(event)">
         <button type="submit" class="btn-primary">Create figure</button>
+        <ol class="track-order" id="order-new" aria-label="Track order" hidden></ol>
       </form>
       <input type="file" id="custom-add-files" accept=".mp3,audio/mpeg" multiple hidden onchange="addCustomTracks(event)">
       <div class="custom-backup">

@@ -9,6 +9,9 @@ import {
   removeFigure,
   renameFigure,
   restoreFigure,
+  clearTrackTitles,
+  setTrackOrder,
+  setTrackTitle,
 } from '../helpers/custom.js';
 import {
   characterFolderExists,
@@ -18,6 +21,7 @@ import {
   prepareCharacterFolder,
   readTrack,
   removeCharacterFolder,
+  replaceTracks,
   writeTrack,
 } from '../helpers/disk.js';
 import { decrypt, stripTags, toFabaTrack } from '../helpers/mki.js';
@@ -45,13 +49,21 @@ async function readMp3s(id) {
   return tracks;
 }
 
-const toResponse = async ({ id, name }) => ({
-  id,
-  name,
-  folder: folderOf(id),
-  nfcText: nfcText(id),
-  trackCount: await countTracks(folderOf(id)),
-});
+const MAX_TITLE_LENGTH = 200;
+const cleanTitle = (title) => (typeof title === 'string' ? title.trim().slice(0, MAX_TITLE_LENGTH) : '') || null;
+
+// `tracks` holds each track's title, or null for tracks uploaded without one.
+const toResponse = async ({ id, name, tracks = [] }) => {
+  const trackCount = await countTracks(folderOf(id));
+  return {
+    id,
+    name,
+    folder: folderOf(id),
+    nfcText: nfcText(id),
+    trackCount,
+    tracks: Array.from({ length: trackCount }, (_, i) => tracks[i] ?? null),
+  };
+};
 
 // Express 4 does not catch a rejected promise: pass it on to the error handler below.
 const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -102,7 +114,7 @@ router.get(
     const files = [
       {
         name: BACKUP_NAMES_FILE,
-        data: Buffer.from(`${JSON.stringify({ figures: Object.fromEntries(figures.map(({ id, name }) => [id, { name }])) }, null, 2)}\n`),
+        data: Buffer.from(`${JSON.stringify({ figures: Object.fromEntries(figures.map(({ id, ...figure }) => [id, figure])) }, null, 2)}\n`),
       },
     ];
     for (const { id } of figures) {
@@ -159,7 +171,8 @@ router.post(
         skipped.push({ id, name, reason: e.message });
         continue;
       }
-      if (!(await restoreFigure(id, name, (taken) => characterFolderExists(folderOf(taken))))) {
+      const titles = tracks.map((_, i) => cleanTitle(figure.tracks?.[i]));
+      if (!(await restoreFigure(id, name, titles, (taken) => characterFolderExists(folderOf(taken))))) {
         skipped.push({ id, name, reason: 'This ID is already used on the box' });
         continue;
       }
@@ -203,7 +216,7 @@ router.patch(
     const name = cleanName(req.body?.name);
     if (!isValidName(name)) return res.status(400).json(NAME_ERROR);
     await renameFigure(req.params.id, name);
-    res.json(await toResponse({ id: req.params.id, name }));
+    res.json(await toResponse({ ...req.figure, id: req.params.id, name }));
   }),
 );
 
@@ -218,10 +231,41 @@ router.delete(
 );
 
 // Removes every track, before uploading a new list.
-router.delete('/:id/tracks', requireDevice, (req, res) => {
-  const { removed } = prepareCharacterFolder(folderOf(req.params.id));
-  res.json({ success: true, removed });
-});
+router.delete(
+  '/:id/tracks',
+  requireDevice,
+  handle(async (req, res) => {
+    const { removed } = prepareCharacterFolder(folderOf(req.params.id));
+    await clearTrackTitles(req.params.id);
+    res.json({ success: true, removed });
+  }),
+);
+
+// Puts the tracks in a new order. Body: { order: [3, 1, 2] }, the old track numbers
+// in their new order. Each moved track is rewritten, since its title tag must match
+// its new number (K5000CP01) for the box to play it.
+router.put(
+  '/:id/order',
+  requireDevice,
+  handle(async (req, res) => {
+    const folder = folderOf(req.params.id);
+    const count = await countTracks(folder);
+    const order = req.body?.order;
+    const isPermutation =
+      Array.isArray(order) && order.length === count && [...order].sort((a, b) => a - b).every((n, i) => n === i + 1);
+    if (!isPermutation) return res.status(400).json({ error: `Order must list tracks 1-${count}, each once` });
+
+    const moved = [];
+    for (const [i, oldNumber] of order.entries()) {
+      if (oldNumber === i + 1) continue;
+      const track = decrypt(await readTrack(folder, oldNumber));
+      moved.push({ number: i + 1, data: toFabaTrack(track, req.params.id, i + 1) });
+    }
+    await replaceTracks(folder, moved);
+    await setTrackOrder(req.params.id, order);
+    res.json(await toResponse({ id: req.params.id, ...(await getFigure(req.params.id)) }));
+  }),
+);
 
 // Uploads one MP3 as track :number (1-99), converted to the box's format.
 router.put(
@@ -238,6 +282,7 @@ router.put(
       return res.status(400).json({ error: e.message });
     }
     await writeTrack(folderOf(req.params.id), req.trackNumber, track);
+    await setTrackTitle(req.params.id, req.trackNumber, cleanTitle(req.query.title));
     res.json({ success: true, trackCount: await countTracks(folderOf(req.params.id)) });
   }),
 );
