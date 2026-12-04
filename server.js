@@ -36,6 +36,10 @@ const COGNITO_CONFIG = {
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
 const FABA_MOUNT = '/Volumes/FABA-BOX/MKI01';
+
+// Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
+// "../..", would let a request write or delete files outside the device.
+const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.test(dir);
 const CREDENTIALS_FILE = join(homedir(), '.faba-credentials.json');
 
 // Store tokens in memory
@@ -273,6 +277,12 @@ app.post('/api/sync/stream', async (req, res) => {
   };
 
   try {
+    if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+      sendProgress('error', 'Richiesta non valida', 'Cartella o tracce non valide');
+      res.end();
+      return;
+    }
+
     if (!existsSync(FABA_MOUNT)) {
       sendProgress('error', 'FABA non collegato', 'Collega il dispositivo e riprova');
       res.end();
@@ -355,6 +365,10 @@ app.post('/api/sync/stream', async (req, res) => {
 app.post('/api/sync/character', async (req, res) => {
   const { characterDir, tracks } = req.body;
 
+  if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+    return res.status(400).json({ error: 'Invalid characterDir or tracks' });
+  }
+
   if (!existsSync(FABA_MOUNT)) {
     return res.status(400).json({ error: 'Faba not connected' });
   }
@@ -398,6 +412,9 @@ app.post('/api/sync/character', async (req, res) => {
 // Delete content from Faba
 app.delete('/api/sync/character/:folder', (req, res) => {
   const { folder } = req.params;
+  if (!isCharacterDir(folder)) {
+    return res.status(400).json({ error: 'Invalid folder' });
+  }
   const targetDir = join(FABA_MOUNT, folder);
 
   if (!existsSync(targetDir)) {
