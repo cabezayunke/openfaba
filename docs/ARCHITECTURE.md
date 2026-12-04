@@ -94,9 +94,11 @@ DELETE /api/sync/character/:folder
 ```
 GET /api/faba/status[?refresh=1]
   Response: { connected: boolean, mountPoint, contents: [...] }
-  The folder list is read once and reused until this app changes a folder, the box
-  is unplugged, or ?refresh=1 (the Refresh button) asks for a new read: reading
-  about 900 folders on a slow box can take minutes.
+            or { connected: true, mountPoint, contents: null, error } if the box can't be read
+  The folder list (or the read error) is reused until this app changes a folder, the
+  box is unplugged, or ?refresh=1 (the Refresh button) asks for a new read: reading
+  about 900 folders on a slow box can take minutes. Refresh while a read is running
+  waits for that read instead of starting another.
 
 GET /api/faba/tracks/:folder/:number
   A track on the box, decrypted back to MP3, for playback in the device list.

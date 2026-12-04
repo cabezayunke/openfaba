@@ -9,6 +9,7 @@ import {
   isTrackNumber,
   listCharacterFolders,
   readTrack,
+  refreshFolderScan,
 } from '../helpers/disk.js';
 import { decrypt } from '../helpers/mki.js';
 
@@ -18,18 +19,16 @@ const router = express.Router();
 // ?refresh=1 (the Refresh button) reads the box again.
 router.get('/status', async (req, res) => {
   const connected = isDeviceConnected();
-  let contents = [];
-
-  if (!connected || req.query.refresh) forgetFolderScan(); // a box plugged back in may have changed
-  if (connected) {
-    try {
-      contents = await listCharacterFolders();
-    } catch (e) {
-      console.error('Error reading Faba:', e);
-    }
+  if (!connected) {
+    forgetFolderScan(); // a box plugged back in may have changed
+    return res.json({ connected, mountPoint: deviceMountPoint(), contents: [] });
   }
-
-  res.json({ connected, mountPoint: deviceMountPoint(), contents });
+  if (req.query.refresh) refreshFolderScan();
+  try {
+    res.json({ connected, mountPoint: deviceMountPoint(), contents: await listCharacterFolders() });
+  } catch (e) {
+    res.json({ connected, mountPoint: deviceMountPoint(), contents: null, error: e.message });
+  }
 });
 
 // Play a track that is on the box: decrypted back to a normal MP3.
