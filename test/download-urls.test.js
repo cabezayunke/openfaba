@@ -8,7 +8,7 @@ import { Readable } from 'stream';
 // Replace https.get with a fake, so no test touches the network.
 // Each test sets `nextResponse` to what the fake server should answer.
 let nextResponse;
-const get = jest.fn((url, onResponse) => {
+const get = jest.fn((_url, onResponse) => {
   const request = new EventEmitter();
   process.nextTick(() => {
     if (nextResponse.error) return request.emit('error', nextResponse.error);
