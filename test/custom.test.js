@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import request from 'supertest';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -62,6 +62,14 @@ describe('tracks', () => {
     const track = decrypt(readFileSync(join(mount, 'K5000', 'CP02.MKI')));
     expect(readTitle(track)).toBe('K5000CP02');
     expect(track.subarray(-MP3.length)).toEqual(MP3);
+  });
+
+  it('shows the new track in the device list straight away', async () => {
+    await api('get', '/api/faba/status'); // cached by the page's last status check
+
+    await upload('/api/custom/5000/tracks/1');
+
+    expect((await api('get', '/api/faba/status')).body.contents).toEqual([{ folder: 'K5000', trackCount: 1 }]);
   });
 
   it('plays a track back as a normal MP3', async () => {
@@ -180,5 +188,48 @@ describe('listing, renaming and deleting', () => {
     expect(existsSync(join(mount, 'K5000'))).toBe(false);
     expect(JSON.parse(readFileSync(customFile, 'utf8')).figures).toEqual({});
     expect((await create('Next')).body.id).toBe('5000'); // the ID is free again
+  });
+});
+
+describe('the names file', () => {
+  it('treats a file without figures as empty', async () => {
+    writeFileSync(customFile, '{}');
+
+    expect((await api('get', '/api/custom')).body.figures).toEqual([]);
+    expect((await create()).body.id).toBe('5000');
+  });
+
+  it('answers an error and leaves a file it cannot read untouched', async () => {
+    writeFileSync(customFile, '{"figures": {"5000": ');
+
+    const res = await create();
+
+    expect(res.status).toBe(500);
+    expect(res.body.error).toMatch(/Can't read .*\.faba-custom\.json/);
+    expect(readFileSync(customFile, 'utf8')).toBe('{"figures": {"5000": ');
+  });
+});
+
+describe('disk errors', () => {
+  it('answer JSON, and the server keeps working', async () => {
+    await create();
+    // The folder is replaced by a file, as if the box changed under us: writing fails.
+    rmSync(join(mount, 'K5000'), { recursive: true });
+    writeFileSync(join(mount, 'K5000'), 'not a folder');
+
+    const res = await upload('/api/custom/5000/tracks/1');
+
+    expect(res.status).toBe(500);
+    expect(res.body.error).toMatch(/EEXIST|ENOTDIR/);
+    expect((await api('get', '/api/auth/status')).status).toBe(200);
+  });
+
+  it('refuses a file over 100 MB with JSON', async () => {
+    await create();
+
+    const res = await upload('/api/custom/5000/tracks/1', Buffer.alloc(101 * 1024 * 1024, 0xff));
+
+    expect(res.status).toBe(413);
+    expect(res.body.error).toMatch(/too large/i);
   });
 });

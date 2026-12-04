@@ -17,7 +17,15 @@ export const isCustomId = (id) => /^\d{4}$/.test(id) && Number(id) >= FIRST_CUST
 // The text to write on the NFC tag, as an NDEF text record.
 export const nfcText = (id) => `02190530${id}00`;
 
-const load = () => (existsSync(CUSTOM_FILE) ? JSON.parse(readFileSync(CUSTOM_FILE, 'utf8')).figures : {});
+function load() {
+  if (!existsSync(CUSTOM_FILE)) return {};
+  try {
+    return JSON.parse(readFileSync(CUSTOM_FILE, 'utf8')).figures ?? {};
+  } catch (e) {
+    // Never overwrite a file we can't read: the names in it would be lost.
+    throw new Error(`Can't read ${CUSTOM_FILE}: ${e.message}`);
+  }
+}
 const save = (figures) => writeFileSync(CUSTOM_FILE, `${JSON.stringify({ figures }, null, 2)}\n`);
 
 export const listFigures = () =>

@@ -104,6 +104,8 @@ POST /api/faba/eject
 Your own MP3s on the box, played by an NFC tag you write yourself. IDs 5000-9998;
 the names are saved in `~/.faba-custom.json` (`FABA_CUSTOM_FILE` overrides the path).
 Every `/:id` route only reaches figures created here, never official ones.
+Track files are read and written asynchronously, so a slow box never blocks other requests;
+errors answer JSON.
 
 ```
 GET /api/custom

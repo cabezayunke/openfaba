@@ -1,7 +1,16 @@
 // /api/custom: custom figures, made from your own MP3 files.
 import express from 'express';
 import { addFigure, getFigure, isCustomId, listFigures, nfcText, removeFigure, renameFigure } from '../helpers/custom.js';
-import { characterFolderExists, countTracks, isDeviceConnected, prepareCharacterFolder, readTrack, removeCharacterFolder, writeTrack } from '../helpers/disk.js';
+import {
+  characterFolderExists,
+  countTracks,
+  isDeviceConnected,
+  isTrackNumber,
+  prepareCharacterFolder,
+  readTrack,
+  removeCharacterFolder,
+  writeTrack,
+} from '../helpers/disk.js';
 import { decrypt, toFabaTrack } from '../helpers/mki.js';
 
 const router = express.Router();
@@ -11,14 +20,18 @@ const folderOf = (id) => `K${id}`;
 
 const cleanName = (name) => (typeof name === 'string' ? name.trim() : '');
 const isValidName = (name) => name.length > 0 && name.length <= MAX_NAME_LENGTH;
+const NAME_ERROR = { error: `Name must be 1-${MAX_NAME_LENGTH} characters` };
 
-const toResponse = ({ id, name }, connected) => ({
+const toResponse = async ({ id, name }, connected) => ({
   id,
   name,
   folder: folderOf(id),
   nfcText: nfcText(id),
-  trackCount: connected ? countTracks(folderOf(id)) : null,
+  trackCount: connected ? await countTracks(folderOf(id)) : null,
 });
+
+// Express 4 does not catch a rejected promise: pass it on to the error handler below.
+const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
 
 // Every /:id route works on a custom figure saved on this computer, nothing else:
 // the official figures' folders on the box can't be reached from here.
@@ -35,32 +48,52 @@ const requireDevice = (_req, res, next) => {
   next();
 };
 
-router.get('/', (_req, res) => {
-  const connected = isDeviceConnected();
-  res.json({ connected, figures: listFigures().map((figure) => toResponse(figure, connected)) });
-});
+const requireTrackNumber = (req, res, next) => {
+  req.trackNumber = Number(req.params.number);
+  if (!isTrackNumber(req.trackNumber)) return res.status(400).json({ error: 'Track number must be 1-99' });
+  next();
+};
+
+router.get(
+  '/',
+  handle(async (_req, res) => {
+    const connected = isDeviceConnected();
+    res.json({ connected, figures: await Promise.all(listFigures().map((figure) => toResponse(figure, connected))) });
+  }),
+);
 
 // Creates a figure under the first free ID and its empty folder on the box.
-router.post('/', requireDevice, (req, res) => {
-  const name = cleanName(req.body?.name);
-  if (!isValidName(name)) return res.status(400).json({ error: `Name must be 1-${MAX_NAME_LENGTH} characters` });
-  const figure = addFigure(name, (id) => characterFolderExists(folderOf(id)));
-  prepareCharacterFolder(folderOf(figure.id));
-  res.status(201).json(toResponse(figure, true));
-});
+router.post(
+  '/',
+  requireDevice,
+  handle(async (req, res) => {
+    const name = cleanName(req.body?.name);
+    if (!isValidName(name)) return res.status(400).json(NAME_ERROR);
+    const figure = addFigure(name, (id) => characterFolderExists(folderOf(id)));
+    prepareCharacterFolder(folderOf(figure.id));
+    res.status(201).json(await toResponse(figure, true));
+  }),
+);
 
-router.patch('/:id', (req, res) => {
-  const name = cleanName(req.body?.name);
-  if (!isValidName(name)) return res.status(400).json({ error: `Name must be 1-${MAX_NAME_LENGTH} characters` });
-  renameFigure(req.params.id, name);
-  res.json(toResponse({ id: req.params.id, name }, isDeviceConnected()));
-});
+router.patch(
+  '/:id',
+  handle(async (req, res) => {
+    const name = cleanName(req.body?.name);
+    if (!isValidName(name)) return res.status(400).json(NAME_ERROR);
+    renameFigure(req.params.id, name);
+    res.json(await toResponse({ id: req.params.id, name }, isDeviceConnected()));
+  }),
+);
 
-router.delete('/:id', requireDevice, (req, res) => {
-  removeCharacterFolder(folderOf(req.params.id));
-  removeFigure(req.params.id);
-  res.json({ success: true });
-});
+router.delete(
+  '/:id',
+  requireDevice,
+  handle(async (req, res) => {
+    await removeCharacterFolder(folderOf(req.params.id));
+    removeFigure(req.params.id);
+    res.json({ success: true });
+  }),
+);
 
 // Removes every track, before uploading a new list.
 router.delete('/:id/tracks', requireDevice, (req, res) => {
@@ -68,29 +101,41 @@ router.delete('/:id/tracks', requireDevice, (req, res) => {
   res.json({ success: true, removed });
 });
 
-const trackNumber = (req) => Number(req.params.number);
-
 // Uploads one MP3 as track :number (1-99), converted to the box's format.
-router.put('/:id/tracks/:number', requireDevice, express.raw({ type: 'audio/mpeg', limit: '100mb' }), (req, res) => {
-  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: 'Send the MP3 file as audio/mpeg' });
-  try {
-    writeTrack(folderOf(req.params.id), trackNumber(req), toFabaTrack(req.body, req.params.id, trackNumber(req)));
-  } catch (e) {
-    return res.status(400).json({ error: e.message });
-  }
-  res.json({ success: true, trackCount: countTracks(folderOf(req.params.id)) });
-});
+router.put(
+  '/:id/tracks/:number',
+  requireDevice,
+  requireTrackNumber,
+  express.raw({ type: 'audio/mpeg', limit: '100mb' }),
+  handle(async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: 'Send the MP3 file as audio/mpeg' });
+    let track;
+    try {
+      track = toFabaTrack(req.body, req.params.id, req.trackNumber);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+    await writeTrack(folderOf(req.params.id), req.trackNumber, track);
+    res.json({ success: true, trackCount: await countTracks(folderOf(req.params.id)) });
+  }),
+);
 
 // Plays a track back: decrypted to a normal MP3.
-router.get('/:id/tracks/:number', requireDevice, (req, res) => {
-  let track;
-  try {
-    track = readTrack(folderOf(req.params.id), trackNumber(req));
-  } catch (e) {
-    return res.status(400).json({ error: e.message });
-  }
-  if (!track) return res.status(404).json({ error: 'Track not found' });
-  res.type('audio/mpeg').send(decrypt(track));
+router.get(
+  '/:id/tracks/:number',
+  requireDevice,
+  requireTrackNumber,
+  handle(async (req, res) => {
+    const track = await readTrack(folderOf(req.params.id), req.trackNumber);
+    if (!track) return res.status(404).json({ error: 'Track not found' });
+    res.type('audio/mpeg').send(decrypt(track));
+  }),
+);
+
+// Disk errors (box unplugged mid-upload, drive full…) answer JSON like the rest of the API.
+router.use((err, _req, res, _next) => {
+  console.error('Custom figures error:', err);
+  res.status(err.status || 500).json({ error: err.message });
 });
 
 export default router;

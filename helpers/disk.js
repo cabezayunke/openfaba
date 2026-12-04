@@ -3,8 +3,8 @@
 // implemented: to support another OS, add an entry for its process.platform value
 // ('linux', 'win32') with the drive's mount path and an eject command.
 import { execFile } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs';
-import { readdir } from 'fs/promises';
+import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
+import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 const PLATFORMS = {
@@ -119,30 +119,46 @@ export function clearCharacterFolder(characterDir) {
 
 export const characterFolderExists = (characterDir) => existsSync(characterDirPath(characterDir));
 
+// The track functions below read and write whole files on a slow USB drive, so they
+// are async: the server keeps answering other requests meanwhile.
+
 // The number of tracks in the character's folder (0 when it does not exist).
-export function countTracks(characterDir) {
-  const dir = characterDirPath(characterDir);
-  return existsSync(dir) ? readdirSync(dir).filter(isTrackFile).length : 0;
+export async function countTracks(characterDir) {
+  try {
+    return (await readdir(characterDirPath(characterDir))).filter(isTrackFile).length;
+  } catch (e) {
+    if (e.code === 'ENOENT') return 0;
+    throw e;
+  }
 }
 
 // Track numbers start at 1 and fit the two digits of the file name.
+export const isTrackNumber = (n) => Number.isInteger(n) && n >= 1 && n <= 99;
+
 const trackPath = (characterDir, trackNumber) => {
-  if (!Number.isInteger(trackNumber) || trackNumber < 1 || trackNumber > 99) throw new Error(`Invalid track number: ${trackNumber}`);
+  if (!isTrackNumber(trackNumber)) throw new Error(`Invalid track number: ${trackNumber}`);
   return join(characterDirPath(characterDir), trackFileName(trackNumber - 1));
 };
 
-export function writeTrack(characterDir, trackNumber, data) {
-  mkdirSync(characterDirPath(characterDir), { recursive: true });
-  writeFileSync(trackPath(characterDir, trackNumber), data);
+export async function writeTrack(characterDir, trackNumber, data) {
+  const path = trackPath(characterDir, trackNumber);
+  await mkdir(characterDirPath(characterDir), { recursive: true });
+  await writeFile(path, data);
+  forgetFolderScan();
 }
 
 // The track's bytes, or null when it does not exist.
-export function readTrack(characterDir, trackNumber) {
-  const path = trackPath(characterDir, trackNumber);
-  return existsSync(path) ? readFileSync(path) : null;
+export async function readTrack(characterDir, trackNumber) {
+  try {
+    return await readFile(trackPath(characterDir, trackNumber));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
 }
 
 // Deletes the character's folder and everything in it.
-export function removeCharacterFolder(characterDir) {
-  rmSync(characterDirPath(characterDir), { recursive: true, force: true });
+export async function removeCharacterFolder(characterDir) {
+  await rm(characterDirPath(characterDir), { recursive: true, force: true });
+  forgetFolderScan();
 }
