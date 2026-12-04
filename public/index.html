@@ -90,15 +90,9 @@
     <!-- Custom Figures Card -->
     <div class="card" id="custom-card">
       <h2>Custom figures</h2>
-      <p class="custom-help">Your own MP3s, played by an NFC tag you write yourself: write the figure's tag text as a text record on an NTAG213 or NTAG215 tag, with a phone app such as NFC Tools. Tracks start in file name order: move them up or down before creating the figure, or later with Order tracks.</p>
+      <p class="custom-help">Your own MP3s, played by an NFC tag you write yourself: write the figure's tag text as a text record on an NTAG213 or NTAG215 tag, with a phone app such as NFC Tools. Add MP3 files or YouTube links, and put them in order before saving, or later with Order tracks.</p>
       <div class="content-grid" id="custom-grid"></div>
-      <form class="custom-new" onsubmit="createCustomFigure(event)">
-        <input type="text" id="custom-name" placeholder="Name, e.g. Bedtime songs" maxlength="60" required>
-        <input type="file" id="custom-files" accept=".mp3,audio/mpeg" multiple required onchange="pickNewFigureFiles(event)">
-        <button type="submit" class="btn-primary">Create figure</button>
-        <ol class="track-order" id="order-new" aria-label="Track order" hidden></ol>
-      </form>
-      <input type="file" id="custom-add-files" accept=".mp3,audio/mpeg" multiple hidden onchange="addCustomTracks(event)">
+      <button type="button" class="btn-primary custom-new-button" onclick="openTracksModal()">New figure</button>
       <div class="custom-backup">
         <button type="button" class="btn-secondary" onclick="backUpCustomFigures()">Back up all</button>
         <button type="button" class="btn-secondary" onclick="pickBackupToRestore()">Restore a backup</button>
@@ -133,6 +127,30 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Add tracks: to a new custom figure, or to an existing one -->
+  <div class="qr-modal hidden" id="tracks-modal" role="dialog" aria-modal="true" aria-labelledby="tracks-title">
+    <form class="qr-modal-content tracks-modal" onsubmit="saveTracksModal(event)">
+      <h2 id="tracks-title">New figure</h2>
+      <input type="text" id="tracks-name" placeholder="Name, e.g. Bedtime songs" maxlength="60" aria-label="Figure name">
+      <section class="drop-zone" id="drop-zone" aria-label="Drop MP3 files here" ondragover="dragOverTracks(event)" ondragleave="dragLeaveTracks(event)" ondrop="dropTracks(event)">
+        <p>Drop MP3 files here</p>
+        <button type="button" class="btn-secondary" onclick="document.getElementById('tracks-files').click()">Choose files</button>
+        <input type="file" id="tracks-files" accept=".mp3,audio/mpeg" multiple hidden onchange="pickTracks(event)">
+      </section>
+      <div class="youtube-row">
+        <input type="url" id="tracks-youtube" placeholder="YouTube link" aria-label="YouTube link" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addYouTubeTrack(); }">
+        <button type="button" class="btn-secondary" onclick="addYouTubeTrack()">Add</button>
+      </div>
+      <p class="custom-help youtube-note">Downloaded as MP3 on this computer with yt-dlp. Only add videos you're allowed to download.</p>
+      <ol class="track-order" id="order-modal" aria-label="Tracks to add"></ol>
+      <p class="custom-help" id="tracks-empty">No tracks yet.</p>
+      <div class="actions tracks-actions">
+        <button type="button" class="btn-secondary" onclick="closeTracksModal()">Cancel</button>
+        <button type="submit" class="btn-primary" id="tracks-save">Create figure</button>
+      </div>
+    </form>
   </div>
 
   <!-- Progress Overlay -->

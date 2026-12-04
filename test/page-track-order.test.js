@@ -43,50 +43,6 @@ function openPage() {
   return { dom, window, document, requests, names, move };
 }
 
-it('lets the tracks of a new figure be put in order before it is created', async () => {
-  const { dom, window, document, requests, names, move } = openPage();
-  try {
-    await waitFor(() => document.querySelector('#custom-grid .content-item'));
-    const files = ['b10.mp3', 'a.mp3', 'b2.mp3'].map((name) => new window.File([name], name, { type: 'audio/mpeg' }));
-    const input = document.getElementById('custom-files');
-    Object.defineProperty(input, 'files', { value: files, configurable: true });
-    input.dispatchEvent(new window.Event('change'));
-
-    expect(document.getElementById('order-new').hidden).toBe(false);
-    expect(names('order-new')).toEqual(['a', 'b2', 'b10']); // natural file name order to start
-    move('order-new', 2, 'up');
-    expect(names('order-new')).toEqual(['a', 'b10', 'b2']);
-    expect(document.activeElement.getAttribute('aria-label')).toBe('Move b10 up'); // keyboard stays on it
-
-    document.getElementById('custom-name').value = 'New';
-    await window.createCustomFigure(new window.Event('submit'));
-
-    expect(requests.filter((r) => r.method === 'PUT').map((r) => [r.path, r.body.name])).toEqual([
-      ['/api/custom/5001/tracks/1?title=a', 'a.mp3'],
-      ['/api/custom/5001/tracks/2?title=b10', 'b10.mp3'],
-      ['/api/custom/5001/tracks/3?title=b2', 'b2.mp3'],
-    ]);
-  } finally {
-    dom.window.close();
-  }
-});
-
-it('creates a figure in file name order when the files were picked before the page loaded', async () => {
-  const { dom, window, document, requests } = openPage();
-  try {
-    await waitFor(() => document.querySelector('#custom-grid .content-item'));
-    const files = ['b.mp3', 'a.mp3'].map((name) => new window.File([name], name, { type: 'audio/mpeg' }));
-    Object.defineProperty(document.getElementById('custom-files'), 'files', { value: files }); // no change event
-    document.getElementById('custom-name').value = 'New';
-
-    await window.createCustomFigure(new window.Event('submit'));
-
-    expect(requests.filter((r) => r.method === 'PUT').map((r) => r.body.name)).toEqual(['a.mp3', 'b.mp3']);
-  } finally {
-    dom.window.close();
-  }
-});
-
 it("reorders an existing figure's tracks, shown by their titles", async () => {
   const { dom, window, document, requests, names, move } = openPage();
   try {

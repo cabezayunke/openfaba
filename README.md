@@ -11,7 +11,7 @@ An open-source alternative to the official myFaba Desktop app for managing your 
 - **QR code scanner**: add new content by scanning its QR code or entering the code by hand
 - **Live progress**: see each track as it is downloaded and written to the device
 - **Saved login**: your login is saved locally, so you don't have to enter it again
-- **Custom figures**: put your own MP3s on the box and play them with an NFC tag you write yourself (original FABA only, not FABA+). Their names are saved on the box, in `openfaba-custom.json` next to `MKI01/`. Put their tracks in order when creating them or later
+- **Custom figures**: put your own MP3s on the box and play them with an NFC tag you write yourself (original FABA only, not FABA+). Their names are saved on the box, in `openfaba-custom.json` next to `MKI01/`. Add tracks from MP3 files (picked or dragged in) or YouTube links, and put them in order when adding them or later
 - **MP3 backups**: download the content on your account, or a custom figure, as a zip of MP3s. Back up every custom figure in one zip and restore it onto a new box under the same IDs, so your NFC tags keep working
 - **Names for everything on the box**: the device list names the official figures you don't own too, with their language, from the community list of figure IDs (see Credits). Search it by name or folder, and filter it by language
 
@@ -20,6 +20,8 @@ An open-source alternative to the official myFaba Desktop app for managing your 
 - Node.js 18+
 - A myFaba account with purchased content
 - A FABA device connected over USB (macOS only for now, see `helpers/disk.js`)
+
+Optional, for adding custom tracks from YouTube links: [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg (`brew install yt-dlp ffmpeg`). Only add videos you're allowed to download.
 
 ## Installation
 

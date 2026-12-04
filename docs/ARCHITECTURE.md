@@ -163,6 +163,21 @@ GET /api/custom/:id/tracks/:number     (needs the box)
   The track decrypted back to MP3, for playback.
 ```
 
+#### YouTube (`routes/youtube.js`)
+
+```
+POST /api/youtube
+  Body: { url }  (https YouTube links only)
+  Response: the audio as audio/mpeg, its title in X-Track-Title (URI-encoded).
+  Runs yt-dlp (with ffmpeg) without a shell or its config file, the URL after `--`, one video
+  (a playlist link gives its first), up to 100 MB (413 above),
+  in a temporary folder that is removed afterwards. 501 with how to install them when
+  they're missing; 502 with yt-dlp's reason when a video can't be downloaded.
+```
+
+The page adds the MP3 to the tracks modal like a picked file, and uploads it with
+`PUT /api/custom/:id/tracks/:number`.
+
 Write `nfcText` (`02190530` + ID + `00`) on an NTAG213 or NTAG215 tag as an NDEF text record.
 
 ### Saved login
