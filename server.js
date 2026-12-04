@@ -219,7 +219,7 @@ app.post('/api/content/register', async (req, res) => {
   try {
     const { code } = req.body;
     if (!code) {
-      return res.status(400).json({ success: false, error: 'Codice mancante' });
+      return res.status(400).json({ success: false, error: 'Missing code' });
     }
 
     const data = await fabaApiCall('/miniature/pair', 'POST', { code });
@@ -233,7 +233,7 @@ app.post('/api/content/register', async (req, res) => {
     } else {
       res.json({
         success: false,
-        error: data.message || 'Codice non valido'
+        error: data.message || 'Invalid code'
       });
     }
   } catch (e) {
@@ -262,7 +262,7 @@ app.post('/api/sync/stream', async (req, res) => {
     }
 
     if (!isDeviceConnected()) {
-      sendProgress('error', 'FABA non collegato', 'Collega il dispositivo e riprova');
+      sendProgress('error', 'FABA not connected', 'Connect the device and try again');
       res.end();
       return;
     }
@@ -315,7 +315,7 @@ app.post('/api/sync/stream', async (req, res) => {
 
         results.push({ filename, success: true });
       } catch (e) {
-        sendProgress('error', `Errore traccia ${trackNum}`, e.message, trackNum, totalTracks);
+        sendProgress('error', `Track ${trackNum} failed`, e.message, trackNum, totalTracks);
         results.push({ filename, success: false, error: e.message });
       }
     }
@@ -327,13 +327,13 @@ app.post('/api/sync/stream', async (req, res) => {
     if (failCount === 0) {
       sendProgress('complete', 'Sincronizzazione completata!', `${successCount} tracce sincronizzate su FABA`, totalTracks, totalTracks);
     } else {
-      sendProgress('complete', 'Sincronizzazione completata con errori', `${successCount} OK, ${failCount} fallite`, totalTracks, totalTracks);
+      sendProgress('complete', 'Sync finished with errors', `${successCount} OK, ${failCount} failed`, totalTracks, totalTracks);
     }
 
     sendProgress('done', 'done', JSON.stringify({ success: true, results }), totalTracks, totalTracks);
 
   } catch (e) {
-    sendProgress('error', 'Errore', e.message);
+    sendProgress('error', 'Error', e.message);
   }
 
   res.end();

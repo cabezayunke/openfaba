@@ -960,11 +960,11 @@
         if (data.success) {
           await checkAuthStatus();
         } else {
-          errorDiv.textContent = data.error || 'Errore di accesso';
+          errorDiv.textContent = data.error || 'Login failed';
           errorDiv.classList.remove('hidden');
         }
       } catch (e) {
-        errorDiv.textContent = 'Errore di connessione';
+        errorDiv.textContent = 'Connection error';
         errorDiv.classList.remove('hidden');
       }
 
@@ -1093,7 +1093,7 @@
           `;
         }).join('');
       } catch (e) {
-        errorDiv.textContent = 'Errore nel caricamento dei contenuti: ' + e.message;
+        errorDiv.textContent = 'Error loading content: ' + e.message;
         errorDiv.classList.remove('hidden');
       }
     }
@@ -1101,7 +1101,7 @@
     // Sync character with SSE progress
     async function syncCharacter(characterId, characterDir, characterName) {
       if (!fabaConnected) {
-        alert('Collega il FABA prima di sincronizzare!');
+        alert('Connect the FABA before syncing!');
         return;
       }
 
@@ -1114,7 +1114,7 @@
 
         if (!audioData.data || audioData.data.length === 0) {
           hideProgress();
-          alert('Nessuna traccia audio trovata.');
+          alert('No audio tracks found.');
           return;
         }
 
@@ -1123,7 +1123,7 @@
 
         if (!contentGroup?.chapters || contentGroup.chapters.length === 0) {
           hideProgress();
-          alert(`Nessuna traccia trovata per ${characterDir}. Dati disponibili: ${audioData.data.map(g => g.characterDir).join(', ')}`);
+          alert(`No tracks found for ${characterDir}. Available: ${audioData.data.map(g => g.characterDir).join(', ')}`);
           return;
         }
 
@@ -1158,7 +1158,9 @@
               await checkFabaStatus();
               await loadContent();
               setTimeout(hideProgress, 1500);
-            } else if (data.step === 'error' && data.message !== 'Errore traccia') {
+            } else if (data.step === 'error' && !data.progress) {
+              // Only errors that stop the whole sync close the overlay. A failed track carries its
+              // track number in `progress`; the sync goes on and reports it in the final summary.
               setTimeout(() => {
                 hideProgress();
                 alert(data.message + ': ' + data.detail);
@@ -1169,7 +1171,7 @@
 
       } catch (e) {
         hideProgress();
-        alert('Errore: ' + e.message);
+        alert('Error: ' + e.message);
       }
     }
 
@@ -1190,10 +1192,10 @@
           await loadContent();
           alert('Contenuto eliminato!');
         } else {
-          alert('Errore: ' + data.error);
+          alert('Error: ' + data.error);
         }
       } catch (e) {
-        alert('Errore: ' + e.message);
+        alert('Error: ' + e.message);
       }
 
       hideProgress();
@@ -1215,10 +1217,10 @@
           await checkFabaStatus();
           alert('FABA espulso! Puoi scollegarlo.');
         } else {
-          alert('Errore: ' + data.error);
+          alert('Error: ' + data.error);
         }
       } catch (e) {
-        alert('Errore: ' + e.message);
+        alert('Error: ' + e.message);
       }
 
       hideProgress();
@@ -1261,7 +1263,7 @@
         download: 'Download',
         write: 'Scrittura',
         complete: 'Completato',
-        error: 'Errore',
+        error: 'Error',
         done: 'Fatto'
       };
       statusEl.textContent = labels[step] || step;
@@ -1440,7 +1442,7 @@
         () => {} // ignore errors
       ).catch(err => {
         console.error("Camera error:", err);
-        showQrResult(false, "Impossibile accedere alla fotocamera. Usa l'inserimento manuale.");
+        showQrResult(false, "Can't access the camera. Use manual entry instead.");
         switchQrTab('manual');
       });
     }
@@ -1483,14 +1485,14 @@
           await loadContent();
           setTimeout(closeQrScanner, 2000);
         } else {
-          showQrResult(false, data.error || "Codice non valido");
+          showQrResult(false, data.error || "Invalid code");
           // Restart scanner for camera mode
           if (!document.getElementById('qr-camera-section').classList.contains('hidden')) {
             setTimeout(startQrScanner, 1500);
           }
         }
       } catch (e) {
-        showQrResult(false, "Errore: " + e.message);
+        showQrResult(false, "Error: " + e.message);
       }
     }
 
