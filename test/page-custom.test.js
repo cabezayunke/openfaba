@@ -48,3 +48,26 @@ it('adds tracks after the existing ones, in natural file name order', async () =
     window.close();
   }
 });
+
+it('asks for the box when it is not connected, since the names are saved on it', async () => {
+  const dom = new JSDOM(pageHtml(), {
+    url: 'http://localhost:3333/',
+    runScripts: 'dangerously',
+    beforeParse(window) {
+      window.fetch = async (path) => {
+        const body = {
+          '/api/faba/status': { connected: false, contents: [] },
+          '/api/auth/status': { authenticated: false },
+          '/api/custom': { connected: false, figures: [] },
+        }[path] ?? {};
+        return { ok: true, status: 200, json: async () => structuredClone(body) };
+      };
+    },
+  });
+
+  try {
+    await waitFor(() => dom.window.document.getElementById('custom-grid').textContent.includes('Connect the FABA'));
+  } finally {
+    dom.window.close();
+  }
+});

@@ -1,12 +1,12 @@
 // Custom figures: your own MP3s on the box, played by an NFC tag you write yourself.
-// The box only knows a figure by its 4-digit ID; the names live in a JSON file on
-// this computer (~/.faba-custom.json).
-import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+// The box only knows a figure by its 4-digit ID; the names are saved in a JSON file
+// on the box itself, next to MKI01/ (not inside it, where the box looks for tracks).
+// That way the names travel with the tracks and stay in step with the folders.
+import { readFile, rename, writeFile } from 'fs/promises';
+import { dirname, join } from 'path';
+import { deviceMountPoint } from './disk.js';
 
-// Overridable so tests never touch the real file (see test/setup.js).
-const CUSTOM_FILE = process.env.FABA_CUSTOM_FILE || join(homedir(), '.faba-custom.json');
+export const namesFile = () => join(dirname(deviceMountPoint()), 'openfaba-custom.json');
 
 // Official figures use IDs up to about 1100, plus 9999, so custom ones use 5000-9998.
 export const FIRST_CUSTOM_ID = 5000;
@@ -17,46 +17,72 @@ export const isCustomId = (id) => /^\d{4}$/.test(id) && Number(id) >= FIRST_CUST
 // The text to write on the NFC tag, as an NDEF text record.
 export const nfcText = (id) => `02190530${id}00`;
 
-function load() {
-  if (!existsSync(CUSTOM_FILE)) return {};
+async function load() {
+  const file = namesFile();
+  let text;
   try {
-    return JSON.parse(readFileSync(CUSTOM_FILE, 'utf8')).figures ?? {};
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw e;
+  }
+  try {
+    return JSON.parse(text).figures ?? {};
   } catch (e) {
     // Never overwrite a file we can't read: the names in it would be lost.
-    throw new Error(`Can't read ${CUSTOM_FILE}: ${e.message}`);
+    throw new Error(`Can't read ${file}: ${e.message}`);
   }
 }
-const save = (figures) => writeFileSync(CUSTOM_FILE, `${JSON.stringify({ figures }, null, 2)}\n`);
 
-export const listFigures = () =>
-  Object.entries(load())
+// Written to a temporary file, then renamed over the old one: unplugging the box
+// mid-write can't leave half a file.
+async function save(figures) {
+  const file = namesFile();
+  await writeFile(`${file}.tmp`, `${JSON.stringify({ figures }, null, 2)}\n`);
+  await rename(`${file}.tmp`, file);
+}
+
+// Changes run one at a time, so two requests can't read the same file and both
+// save their own version (two figures created at once would get the same ID).
+let lastChange = Promise.resolve();
+function oneAtATime(change) {
+  const run = lastChange.then(change);
+  lastChange = run.catch(() => {});
+  return run;
+}
+
+export const listFigures = async () =>
+  Object.entries(await load())
     .map(([id, figure]) => ({ id, ...figure }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-export const getFigure = (id) => (isCustomId(id) ? (load()[id] ?? null) : null);
+export const getFigure = async (id) => (isCustomId(id) ? ((await load())[id] ?? null) : null);
 
 // Saves a new figure under the first free ID. `isTaken(id)` says whether the box
 // already has a folder for that ID: those are never reused.
-export function addFigure(name, isTaken) {
-  const figures = load();
-  for (let n = FIRST_CUSTOM_ID; n <= LAST_CUSTOM_ID; n++) {
-    const id = String(n);
-    if (figures[id] || isTaken(id)) continue;
-    figures[id] = { name };
-    save(figures);
-    return { id, name };
-  }
-  throw new Error('No free figure ID left');
-}
+export const addFigure = (name, isTaken) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    for (let n = FIRST_CUSTOM_ID; n <= LAST_CUSTOM_ID; n++) {
+      const id = String(n);
+      if (figures[id] || isTaken(id)) continue;
+      figures[id] = { name };
+      await save(figures);
+      return { id, name };
+    }
+    throw new Error('No free figure ID left');
+  });
 
-export function renameFigure(id, name) {
-  const figures = load();
-  figures[id].name = name;
-  save(figures);
-}
+export const renameFigure = (id, name) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    figures[id].name = name;
+    await save(figures);
+  });
 
-export function removeFigure(id) {
-  const figures = load();
-  delete figures[id];
-  save(figures);
-}
+export const removeFigure = (id) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    delete figures[id];
+    await save(figures);
+  });

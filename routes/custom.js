@@ -22,22 +22,28 @@ const cleanName = (name) => (typeof name === 'string' ? name.trim() : '');
 const isValidName = (name) => name.length > 0 && name.length <= MAX_NAME_LENGTH;
 const NAME_ERROR = { error: `Name must be 1-${MAX_NAME_LENGTH} characters` };
 
-const toResponse = async ({ id, name }, connected) => ({
+const toResponse = async ({ id, name }) => ({
   id,
   name,
   folder: folderOf(id),
   nfcText: nfcText(id),
-  trackCount: connected ? await countTracks(folderOf(id)) : null,
+  trackCount: await countTracks(folderOf(id)),
 });
 
 // Express 4 does not catch a rejected promise: pass it on to the error handler below.
 const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
 
-// Every /:id route works on a custom figure saved on this computer, nothing else:
-// the official figures' folders on the box can't be reached from here.
-router.param('id', (req, res, next, id) => {
+// Every /:id route works on a custom figure listed in the names file, nothing else:
+// the official figures' folders on the box can't be reached from here. The names
+// file is on the box, so every /:id route needs the box.
+router.param('id', async (req, res, next, id) => {
   if (!isCustomId(id)) return res.status(400).json({ error: 'Invalid custom figure ID' });
-  req.figure = getFigure(id);
+  if (!isDeviceConnected()) return res.status(400).json({ error: 'FABA not connected' });
+  try {
+    req.figure = await getFigure(id);
+  } catch (e) {
+    return next(e);
+  }
   if (!req.figure) return res.status(404).json({ error: 'Unknown custom figure' });
   next();
 });
@@ -57,8 +63,9 @@ const requireTrackNumber = (req, res, next) => {
 router.get(
   '/',
   handle(async (_req, res) => {
-    const connected = isDeviceConnected();
-    res.json({ connected, figures: await Promise.all(listFigures().map((figure) => toResponse(figure, connected))) });
+    // The names are on the box: nothing to list without it.
+    if (!isDeviceConnected()) return res.json({ connected: false, figures: [] });
+    res.json({ connected: true, figures: await Promise.all((await listFigures()).map(toResponse)) });
   }),
 );
 
@@ -69,9 +76,9 @@ router.post(
   handle(async (req, res) => {
     const name = cleanName(req.body?.name);
     if (!isValidName(name)) return res.status(400).json(NAME_ERROR);
-    const figure = addFigure(name, (id) => characterFolderExists(folderOf(id)));
+    const figure = await addFigure(name, (id) => characterFolderExists(folderOf(id)));
     prepareCharacterFolder(folderOf(figure.id));
-    res.status(201).json(await toResponse(figure, true));
+    res.status(201).json(await toResponse(figure));
   }),
 );
 
@@ -80,8 +87,8 @@ router.patch(
   handle(async (req, res) => {
     const name = cleanName(req.body?.name);
     if (!isValidName(name)) return res.status(400).json(NAME_ERROR);
-    renameFigure(req.params.id, name);
-    res.json(await toResponse({ id: req.params.id, name }, isDeviceConnected()));
+    await renameFigure(req.params.id, name);
+    res.json(await toResponse({ id: req.params.id, name }));
   }),
 );
 
@@ -90,7 +97,7 @@ router.delete(
   requireDevice,
   handle(async (req, res) => {
     await removeCharacterFolder(folderOf(req.params.id));
-    removeFigure(req.params.id);
+    await removeFigure(req.params.id);
     res.json({ success: true });
   }),
 );

@@ -105,7 +105,9 @@ POST /api/faba/eject
 #### Custom figures (`routes/custom.js`)
 
 Your own MP3s on the box, played by an NFC tag you write yourself. IDs 5000-9998;
-the names are saved in `~/.faba-custom.json` (`FABA_CUSTOM_FILE` overrides the path).
+the names are saved on the box in `openfaba-custom.json`, next to `MKI01/` (not inside it,
+where the box looks for tracks), so they travel with the tracks. Every route needs the box;
+`GET /api/custom` answers `{ connected: false, figures: [] }` without it.
 Every `/:id` route only reaches figures created here, never official ones.
 Track files are read and written asynchronously, so a slow box never blocks other requests;
 errors answer JSON.

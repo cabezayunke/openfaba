@@ -1,26 +1,28 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import request from 'supertest';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { app } from '../server.js';
 import { decrypt, readTitle } from '../helpers/mki.js';
 
 const MP3 = Buffer.from([0xff, 0xfb, 0x90, 0x44, 0x00, 0x01, 0x02, 0x03]);
-const customFile = process.env.FABA_CUSTOM_FILE;
 let mount;
+let customFile;
 
 const api = (method, path) => request(app)[method](path).set('Host', 'localhost:3333');
 const upload = (path, body = MP3) => api('put', path).set('Content-Type', 'audio/mpeg').send(body);
 const create = (name = 'Bedtime songs') => api('post', '/api/custom').send({ name });
 
 beforeEach(() => {
-  mount = mkdtempSync(join(tmpdir(), 'openfaba-mount-'));
+  // A fake box: the drive, with the tracks under MKI01/ and the names file next to it.
+  mount = join(mkdtempSync(join(tmpdir(), 'openfaba-box-')), 'MKI01');
+  mkdirSync(mount);
   process.env.FABA_MOUNT = mount;
-  writeFileSync(customFile, '{"figures":{}}');
+  customFile = join(dirname(mount), 'openfaba-custom.json');
 });
 
 describe('creating a custom figure', () => {
-  it('takes the first free ID from 5000, saves the name on this computer and creates the folder', async () => {
+  it('takes the first free ID from 5000, saves the name on the box and creates the folder', async () => {
     const res = await create();
 
     expect(res.status).toBe(201);
@@ -160,13 +162,12 @@ describe('listing, renaming and deleting', () => {
     });
   });
 
-  it('lists the names without track counts when the box is not connected', async () => {
+  it('lists nothing, and changes nothing, when the box is not connected', async () => {
     await create('Songs');
     process.env.FABA_MOUNT = join(mount, 'missing');
 
-    const res = await api('get', '/api/custom');
-
-    expect(res.body).toEqual({ connected: false, figures: [expect.objectContaining({ id: '5000', trackCount: null })] });
+    expect((await api('get', '/api/custom')).body).toEqual({ connected: false, figures: [] });
+    expect(await api('patch', '/api/custom/5000').send({ name: 'x' })).toMatchObject({ status: 400, body: { error: 'FABA not connected' } });
   });
 
   it('renames a figure', async () => {
@@ -205,7 +206,7 @@ describe('the names file', () => {
     const res = await create();
 
     expect(res.status).toBe(500);
-    expect(res.body.error).toMatch(/Can't read .*\.faba-custom\.json/);
+    expect(res.body.error).toMatch(/Can't read .*openfaba-custom\.json/);
     expect(readFileSync(customFile, 'utf8')).toBe('{"figures": {"5000": ');
   });
 });
@@ -231,5 +232,33 @@ describe('disk errors', () => {
 
     expect(res.status).toBe(413);
     expect(res.body.error).toMatch(/too large/i);
+  });
+});
+
+describe('the names file on the box', () => {
+  it('sits next to MKI01, outside the folder the box reads tracks from', async () => {
+    await create('Songs');
+
+    expect(readdirSync(dirname(mount)).sort()).toEqual(['MKI01', 'openfaba-custom.json']);
+    expect(readdirSync(mount)).toEqual(['K5000']);
+  });
+
+  it('travels with the box: another box has its own names', async () => {
+    await create('Songs');
+    const firstBox = mount;
+    process.env.FABA_MOUNT = join(mkdtempSync(join(tmpdir(), 'openfaba-box-')), 'MKI01');
+    mkdirSync(process.env.FABA_MOUNT);
+
+    expect((await api('get', '/api/custom')).body.figures).toEqual([]);
+
+    process.env.FABA_MOUNT = firstBox;
+    expect((await api('get', '/api/custom')).body.figures.map((f) => f.name)).toEqual(['Songs']);
+  });
+
+  it('gives figures created at the same time different IDs', async () => {
+    const results = await Promise.all(['A', 'B', 'C'].map((name) => create(name)));
+
+    expect(results.map((r) => r.body.id).sort()).toEqual(['5000', '5001', '5002']);
+    expect(Object.keys(JSON.parse(readFileSync(customFile, 'utf8')).figures)).toEqual(['5000', '5001', '5002']);
   });
 });
