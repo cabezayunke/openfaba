@@ -99,6 +99,39 @@ POST /api/faba/eject
   Response: { success: boolean, message }
 ```
 
+#### Custom figures (`routes/custom.js`)
+
+Your own MP3s on the box, played by an NFC tag you write yourself. IDs 5000-9998;
+the names are saved in `~/.faba-custom.json` (`FABA_CUSTOM_FILE` overrides the path).
+Every `/:id` route only reaches figures created here, never official ones.
+
+```
+GET /api/custom
+  Response: { connected, figures: [{ id, name, folder, nfcText, trackCount }] }
+
+POST /api/custom                       (needs the box)
+  Body: { name }
+  Creates the figure under the first free ID that has no folder on the box.
+
+PATCH /api/custom/:id
+  Body: { name }
+
+DELETE /api/custom/:id                 (needs the box)
+  Deletes the folder on the box and the saved name.
+
+DELETE /api/custom/:id/tracks          (needs the box)
+  Removes every track, keeping the figure.
+
+PUT /api/custom/:id/tracks/:number     (needs the box)
+  Body: the MP3 file, Content-Type: audio/mpeg, up to 100 MB. :number is 1-99.
+  Converted to the box's format (helpers/mki.js) and saved as CPnn.MKI.
+
+GET /api/custom/:id/tracks/:number     (needs the box)
+  The track decrypted back to MP3, for playback.
+```
+
+Write `nfcText` (`02190530` + ID + `00`) on an NTAG213 or NTAG215 tag as an NDEF text record.
+
 ### Saved login
 
 The login is saved to `~/.faba-credentials.json`, readable by the owner only
@@ -225,9 +258,10 @@ Registers new content with a QR code.
 
 ### .MKI files
 
-`.MKI` files are audio in a proprietary format, probably:
-- encoded for the device's audio chip
-- not decodable without knowing the algorithm
+`.MKI` files are MP3s whose only tag is an ID3v2.3 title `K<figure>CP<track>`
+(for example `K0128CP01`), with every byte rotated left 3 bits and XORed with
+a repeating key `30 05 19 20`. The box only plays a track whose title matches
+its folder and file name. See `helpers/mki.js`.
 
 The myFaba server provides both the `.MKI` files (for the device) and `.mp3` files (for previews in the app).
 

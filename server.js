@@ -6,6 +6,7 @@ import deviceRoutes from './routes/device.js';
 import authRoutes from './routes/auth.js';
 import contentRoutes from './routes/content.js';
 import syncRoutes from './routes/sync.js';
+import customRoutes from './routes/custom.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -33,6 +34,7 @@ app.use('/api/faba', deviceRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/content', contentRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/custom', customRoutes);
 
 export { app };
 

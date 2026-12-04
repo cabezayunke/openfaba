@@ -3,7 +3,7 @@
 // implemented: to support another OS, add an entry for its process.platform value
 // ('linux', 'win32') with the drive's mount path and an eject command.
 import { execFile } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { readdir } from 'fs/promises';
 import { join } from 'path';
 
@@ -115,4 +115,34 @@ export function clearCharacterFolder(characterDir) {
   const files = readdirSync(dir);
   for (const file of files) unlinkSync(join(dir, file));
   return files.length;
+}
+
+export const characterFolderExists = (characterDir) => existsSync(characterDirPath(characterDir));
+
+// The number of tracks in the character's folder (0 when it does not exist).
+export function countTracks(characterDir) {
+  const dir = characterDirPath(characterDir);
+  return existsSync(dir) ? readdirSync(dir).filter(isTrackFile).length : 0;
+}
+
+// Track numbers start at 1 and fit the two digits of the file name.
+const trackPath = (characterDir, trackNumber) => {
+  if (!Number.isInteger(trackNumber) || trackNumber < 1 || trackNumber > 99) throw new Error(`Invalid track number: ${trackNumber}`);
+  return join(characterDirPath(characterDir), trackFileName(trackNumber - 1));
+};
+
+export function writeTrack(characterDir, trackNumber, data) {
+  mkdirSync(characterDirPath(characterDir), { recursive: true });
+  writeFileSync(trackPath(characterDir, trackNumber), data);
+}
+
+// The track's bytes, or null when it does not exist.
+export function readTrack(characterDir, trackNumber) {
+  const path = trackPath(characterDir, trackNumber);
+  return existsSync(path) ? readFileSync(path) : null;
+}
+
+// Deletes the character's folder and everything in it.
+export function removeCharacterFolder(characterDir) {
+  rmSync(characterDirPath(characterDir), { recursive: true, force: true });
 }
