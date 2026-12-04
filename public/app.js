@@ -543,7 +543,9 @@ function renderFabaFolders() {
 
   // The search matches the name, the folder and the language; the language filter
   // keeps the figures sold in that language (some are sold in several).
-  const query = document.getElementById('faba-search').value.trim().toLowerCase();
+  // Accents are ignored: "platano" finds "Plátano".
+  const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const query = plain(document.getElementById('faba-search').value.trim());
   const wantedLanguage = document.getElementById('faba-language').value;
   const describe = (f) => {
     const char = characterMap[f.folder] || custom[f.folder];
@@ -553,7 +555,7 @@ function renderFabaFolders() {
   const shown = sortedContents.map(describe).filter(({ folder, known, name }) => {
     const languages = known?.language.split(', ') ?? [];
     if (wantedLanguage && !languages.includes(wantedLanguage)) return false;
-    return !query || [name, folder, known?.language ?? ''].some((text) => text.toLowerCase().includes(query));
+    return !query || [name, folder, known?.language ?? ''].some((text) => plain(text).includes(query));
   });
 
   // Every folder keeps its tracks, so one that is playing goes on when filtered out.
@@ -569,7 +571,7 @@ function renderFabaFolders() {
     return;
   }
   foldersDiv.innerHTML = shown.map(({ char, known, name, ...f }) => {
-    const language = !char && known ? `<span class="faba-folder-language">${escapeHtml(known.language)}</span>` : '';
+    const language = known ? `<span class="faba-folder-language">${escapeHtml(known.language)}</span>` : '';
     const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
     const key = `device-${f.folder}`;
     const keyHtml = escapeHtml(key);

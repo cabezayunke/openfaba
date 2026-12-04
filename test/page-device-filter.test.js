@@ -17,6 +17,7 @@ const ROUTES = {
       { folder: 'K0191', trackCount: 2 },
       { folder: 'K0200', trackCount: 3 },
       { folder: 'K0412', trackCount: 1 },
+      { folder: 'K5000', trackCount: 1 },
     ],
   },
   '/known-figures.json': {
@@ -25,10 +26,13 @@ const ROUTES = {
     K0200: { name: 'La licorne fantastique', language: 'French' },
   },
   '/api/auth/status': { authenticated: false },
-  '/api/custom': { connected: true, figures: [] },
+  '/api/custom': {
+    connected: true,
+    figures: [{ id: '5000', name: 'Grandma reads', folder: 'K5000', nfcText: '02190530500000', trackCount: 1 }],
+  },
 };
 
-async function openPage() {
+async function openPage(routes = ROUTES) {
   const played = [];
   const dom = new JSDOM(pageHtml(), {
     url: 'http://localhost:3333/',
@@ -48,13 +52,13 @@ async function openPage() {
         }
         addEventListener() {}
       };
-      window.fetch = async (path) => ({ ok: true, status: 200, json: async () => structuredClone(ROUTES[path] ?? {}) });
+      window.fetch = async (path) => ({ ok: true, status: 200, json: async () => structuredClone(routes[path] ?? {}) });
     },
   });
   const { window } = dom;
   const { document } = window;
   const folders = () => [...document.querySelectorAll('.faba-folder-name')].map((el) => el.firstChild.textContent);
-  await waitFor(() => folders().length === 4 && document.querySelectorAll('#faba-language option').length > 1);
+  await waitFor(() => folders().length === 5 && document.querySelectorAll('#faba-language option').length > 1);
   const search = (text) => {
     document.getElementById('faba-search').value = text;
     document.getElementById('faba-search').dispatchEvent(new window.Event('input'));
@@ -83,6 +87,8 @@ it('offers each language once, sorted', async () => {
 it('searches by name, folder or language, ignoring case', async () => {
   const { dom, folders, search } = await openPage();
   try {
+    search('platano');
+    expect(folders()).toEqual(['FABA•ME Banana / FABA•ME Plátano']);
     search('BANANA');
     expect(folders()).toEqual(['FABA•ME Banana / FABA•ME Plátano']);
     search('K0412');
@@ -91,8 +97,10 @@ it('searches by name, folder or language, ignoring case', async () => {
     expect(folders()).toEqual(['La licorne fantastique']);
     search('nothing like this');
     expect(dom.window.document.getElementById('faba-folders').textContent.trim()).toBe('Nothing on the device matches');
+    search('grandma');
+    expect(folders()).toEqual(['Grandma reads']);
     search('');
-    expect(folders()).toHaveLength(4);
+    expect(folders()).toHaveLength(5);
   } finally {
     dom.window.close();
   }
@@ -107,6 +115,23 @@ it('filters by language, including figures sold in several, and combines with th
     expect(folders()).toEqual(['Il mondo secondo Tea!', 'FABA•ME Banana / FABA•ME Plátano']);
     search('tea');
     expect(folders()).toEqual(['Il mondo secondo Tea!']);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('shows the language of your own figures too, as the filter uses it', async () => {
+  const { dom, document, pickLanguage } = await openPage({
+    ...ROUTES,
+    '/api/auth/status': { authenticated: true },
+    '/api/content/characters': { data: [{ id: 1, characterDir: 'K0010', title: 'Tea (on my account)' }] },
+    '/api/content/audio/0': { data: [] },
+  });
+  try {
+    await waitFor(() => document.querySelector('#content-grid .content-card, #content-grid button'));
+    pickLanguage('Italian');
+    const tea = document.querySelector('#player-device-K0010').closest('.faba-folder');
+    expect(tea.querySelector('.faba-folder-name').textContent).toBe('Tea (on my account)Italian');
   } finally {
     dom.window.close();
   }

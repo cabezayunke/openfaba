@@ -804,6 +804,8 @@ select:focus {
 .faba-filters input {
   flex: 1;
   min-width: 0;
+  -webkit-appearance: none; /* Safari ignores the padding and border of a search field otherwise */
+  appearance: none;
 }
 
 /* Player in the device folder list: a compact mini-player */
