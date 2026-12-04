@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import request from 'supertest';
@@ -16,6 +16,7 @@ const {
   isDeviceConnected,
   listCharacterFolders,
   prepareCharacterFolder,
+  refreshFolderScan,
   trackFileName,
 } = await import('../helpers/disk.js');
 const { app } = await import('../server.js');
@@ -180,17 +181,71 @@ describe('device folders', () => {
     await expect(listCharacterFolders()).resolves.toEqual([]);
   });
 
-  it('scans again after a minute', async () => {
+  it('keeps the result however old it is: a slow box would never stop being read', async () => {
     await listCharacterFolders();
     writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x');
     const now = Date.now();
-    jest.spyOn(Date, 'now').mockReturnValue(now + 61 * 1000);
+    jest.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000);
 
     try {
-      await expect(listCharacterFolders()).resolves.toContainEqual({ folder: 'K0002', trackCount: 1 });
+      await expect(listCharacterFolders()).resolves.toEqual([{ folder: 'K0001', trackCount: 2 }]);
     } finally {
       Date.now.mockRestore();
     }
+  });
+
+  describe('GET /api/faba/status', () => {
+    const status = (query = '') => request(app).get(`/api/faba/status${query}`).set('Host', 'localhost:3333');
+
+    it('reads the box again on Refresh', async () => {
+      await status();
+      writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x'); // changed outside this app
+
+      expect((await status()).body.contents).toEqual([{ folder: 'K0001', trackCount: 2 }]);
+      expect((await status('?refresh=1')).body.contents).toContainEqual({ folder: 'K0002', trackCount: 1 });
+    });
+
+    it('lets Refresh share a read that is already running instead of starting another', async () => {
+      const running = listCharacterFolders();
+
+      refreshFolderScan();
+
+      expect(listCharacterFolders()).toBe(running);
+      await running;
+      refreshFolderScan();
+      expect(listCharacterFolders()).not.toBe(running);
+    });
+
+    it('reports a read error and keeps it until Refresh, instead of an empty list', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'openfaba-broken-'));
+      process.env.FABA_MOUNT = join(root, 'MKI01');
+      writeFileSync(process.env.FABA_MOUNT, 'not a folder'); // there, but unreadable as a folder
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        const failed = (await status()).body;
+        expect(failed).toMatchObject({ connected: true, contents: null, error: expect.stringContaining('ENOTDIR') });
+
+        rmSync(process.env.FABA_MOUNT);
+        mkdirSync(join(process.env.FABA_MOUNT, 'K0005'), { recursive: true });
+        writeFileSync(join(process.env.FABA_MOUNT, 'K0005', 'CP01.MKI'), 'x');
+        expect((await status()).body.contents).toBeNull(); // no retry on every status check
+        expect((await status('?refresh=1')).body.contents).toEqual([{ folder: 'K0005', trackCount: 1 }]);
+        expect(console.error).toHaveBeenCalledTimes(1);
+      } finally {
+        console.error.mockRestore();
+      }
+    });
+
+    it('reads the box again when it is plugged back in', async () => {
+      await status();
+      process.env.FABA_MOUNT = join(tmpdir(), 'openfaba-no-such-mount'); // unplugged
+      expect((await status()).body.connected).toBe(false);
+      writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x'); // changed in another computer
+      process.env.FABA_MOUNT = mount; // plugged back in
+
+      expect((await status()).body.contents).toContainEqual({ folder: 'K0002', trackCount: 1 });
+    });
   });
 
   it('prepareCharacterFolder removes old tracks and keeps other files', () => {

@@ -1,5 +1,6 @@
 let fabaConnected = false;
-let fabaContents = [];
+let fabaContents = null; // null until the box has been read
+let fabaReadError = null; // why the box could not be read, until Refresh
 let characterMap = {}; // folder -> { title, image }
 let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
 let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
@@ -9,13 +10,17 @@ let deviceTracks = {}; // 'device-' + folder -> [{ audioUrl, title }], read from
 let currentPlayer = null; // { audio, folder, trackIndex }
 
 // Check Faba status on load
-async function checkFabaStatus() {
+async function checkFabaStatus(refresh = false) {
   try {
-    const res = await fetch('/api/faba/status');
+    const res = await fetch(refresh ? '/api/faba/status?refresh=1' : '/api/faba/status');
     const data = await res.json();
 
+    const before = JSON.stringify(fabaContents);
     fabaConnected = data.connected;
-    fabaContents = data.contents || [];
+    fabaContents = data.connected ? (data.contents ?? null) : null;
+    fabaReadError = data.error || null;
+    // The content grid marks what is on the box: draw it again once the box is read.
+    if (JSON.stringify(fabaContents) !== before && Object.keys(characterMap).length > 0) await loadContent();
 
     const dot = document.getElementById('faba-status-dot');
     const text = document.getElementById('faba-status-text');
@@ -183,7 +188,7 @@ async function loadContent() {
 
     grid.innerHTML = sortedChars.map(char => {
       const normalizedDir = normalizeCharDir(char.characterDir);
-      const fabaEntry = fabaContents.find(f => f.folder === normalizedDir);
+      const fabaEntry = fabaContents?.find(f => f.folder === normalizedDir);
       const isSynced = !!fabaEntry;
       const title = char.title || char.character || 'Untitled';
       const trackCount = trackCounts[normalizedDir] || 0;
@@ -294,8 +299,7 @@ async function syncCharacter(characterId, characterDir, characterName) {
         updateProgress(data.step, data.message, data.detail, data.progress, data.total);
 
         if (data.step === 'done') {
-          await checkFabaStatus();
-          await loadContent();
+          await checkFabaStatus(); // redraws the content too
           setTimeout(hideProgress, 1500);
         } else if (data.step === 'error' && !data.progress) {
           // Only errors that stop the whole sync close the overlay. A failed track carries its
@@ -327,8 +331,7 @@ async function deleteCharacter(folder) {
     const data = await res.json();
 
     if (data.success) {
-      await checkFabaStatus();
-      await loadContent();
+      await checkFabaStatus(); // redraws the content too
       alert('Content deleted!');
     } else {
       alert('Error: ' + data.error);
@@ -519,6 +522,14 @@ function renderFabaFolders() {
   const foldersDiv = document.getElementById('faba-folders');
   if (!foldersDiv) return;
 
+  if (fabaReadError) {
+    foldersDiv.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem;">Couldn't read the device (${escapeHtml(fabaReadError)}). Press Refresh to try again.</p>`;
+    return;
+  }
+  if (fabaContents === null) {
+    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Reading the device…</p>';
+    return;
+  }
   if (fabaContents.length === 0) {
     foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No content on the device</p>';
     return;
@@ -684,7 +695,22 @@ function showQrResult(success, message) {
   el.textContent = message;
 }
 
+// Reads the box again: the list is only re-read on request, after this app changes
+// it, or when the box is plugged in, because a full read of a slow box takes minutes.
+async function refreshFabaContents() {
+  const button = document.getElementById('faba-refresh');
+  button.disabled = true;
+  button.textContent = 'Reading…';
+  try {
+    await checkFabaStatus(true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Refresh';
+  }
+}
+
 // Initialize
+renderFabaFolders();
 checkFabaStatus();
 checkAuthStatus();
 loadCustomFigures();

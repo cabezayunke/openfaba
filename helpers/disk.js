@@ -63,26 +63,35 @@ function characterDirPath(characterDir) {
 // Every character folder on the device that holds at least one track.
 // The box has about 900 folders and a slow USB link, so a full scan takes seconds:
 // it runs without blocking the server, requests that arrive meanwhile share it, and
-// its result is reused for a minute or until this app changes a folder.
-const SCAN_REUSE_MS = 60 * 1000;
-let lastScan = null; // { mountPoint, startedAt, result: Promise }
+// its result (or its error) is reused until this app changes a folder, the box is
+// unplugged, or the user presses Refresh. Re-reading on a timer kept a slow box busy for good.
+let lastScan = null; // { mountPoint, result: Promise, finished }
 
 export function listCharacterFolders() {
   const mountPoint = deviceMountPoint();
-  const reusable = lastScan?.mountPoint === mountPoint && Date.now() - lastScan.startedAt < SCAN_REUSE_MS;
-  if (!reusable) {
-    const scan = { mountPoint, startedAt: Date.now(), result: scanCharacterFolders(mountPoint) };
-    scan.result.catch(() => {
-      if (lastScan === scan) lastScan = null; // retry on the next request
+  if (lastScan?.mountPoint !== mountPoint) {
+    const scan = { mountPoint, result: scanCharacterFolders(mountPoint), finished: false };
+    const finish = () => {
+      scan.finished = true;
+    };
+    scan.result.then(finish, (e) => {
+      finish();
+      console.error('Error reading Faba:', e); // once: the error is reused until Refresh
     });
     lastScan = scan;
   }
   return lastScan.result;
 }
 
-// Called after this app changes a folder, so the next listing shows the change.
+// Called after this app changes a folder and when the box is unplugged, so the next
+// listing reads the box again: a scan running now may have missed the change.
 export function forgetFolderScan() {
   lastScan = null;
+}
+
+// Refresh: read the box again, unless a read is already running (it is fresh enough).
+export function refreshFolderScan() {
+  if (lastScan?.finished) lastScan = null;
 }
 
 async function scanCharacterFolders(mountPoint) {
