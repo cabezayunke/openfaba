@@ -152,8 +152,45 @@ describe('device folders', () => {
     expect([0, 1, 9, 10].map(trackFileName)).toEqual(['CP01.MKI', 'CP02.MKI', 'CP10.MKI', 'CP11.MKI']);
   });
 
-  it('lists only character folders that hold tracks, with their track counts', () => {
-    expect(listCharacterFolders()).toEqual([{ folder: 'K0001', trackCount: 2 }]);
+  it('lists only character folders that hold tracks, with their track counts', async () => {
+    await expect(listCharacterFolders()).resolves.toEqual([{ folder: 'K0001', trackCount: 2 }]);
+  });
+
+  it('does not count the hidden ._ files macOS writes next to tracks', async () => {
+    writeFileSync(join(mount, 'K0001', '._CP01.MKI'), 'mac metadata');
+    writeFileSync(join(mount, 'K0002', '._CP01.MKI'), 'mac metadata');
+
+    await expect(listCharacterFolders()).resolves.toEqual([{ folder: 'K0001', trackCount: 2 }]);
+  });
+
+  it('scans the box once for requests that arrive together, and reuses the result', async () => {
+    const first = listCharacterFolders();
+    expect(listCharacterFolders()).toBe(first);
+    await first;
+    writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x'); // changed outside this app
+
+    await expect(listCharacterFolders()).resolves.toEqual([{ folder: 'K0001', trackCount: 2 }]);
+  });
+
+  it('scans again after this app changes a folder', async () => {
+    await listCharacterFolders();
+
+    prepareCharacterFolder('K0001');
+
+    await expect(listCharacterFolders()).resolves.toEqual([]);
+  });
+
+  it('scans again after a minute', async () => {
+    await listCharacterFolders();
+    writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x');
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 61 * 1000);
+
+    try {
+      await expect(listCharacterFolders()).resolves.toContainEqual({ folder: 'K0002', trackCount: 1 });
+    } finally {
+      Date.now.mockRestore();
+    }
   });
 
   it('prepareCharacterFolder removes old tracks and keeps other files', () => {

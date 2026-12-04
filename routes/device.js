@@ -5,13 +5,13 @@ import { deviceMountPoint, ejectDevice, isDeviceConnected, listCharacterFolders 
 const router = express.Router();
 
 // Check if Faba is connected
-router.get('/status', (_req, res) => {
+router.get('/status', async (_req, res) => {
   const connected = isDeviceConnected();
   let contents = [];
 
   if (connected) {
     try {
-      contents = listCharacterFolders();
+      contents = await listCharacterFolders();
     } catch (e) {
       console.error('Error reading Faba:', e);
     }

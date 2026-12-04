@@ -641,5 +641,10 @@ function showQrResult(success, message) {
 checkFabaStatus();
 checkAuthStatus();
 
-// Poll Faba status every 5 seconds
-setInterval(checkFabaStatus, 5000);
+// Check the Faba status again 5 seconds after each check finishes, so a slow
+// answer never makes checks pile up on the server.
+async function pollFabaStatus() {
+  await checkFabaStatus();
+  setTimeout(pollFabaStatus, 5000);
+}
+setTimeout(pollFabaStatus, 5000);
