@@ -596,24 +596,40 @@ function switchQrTab(tab) {
 function startQrScanner() {
   if (html5QrCode) return;
 
-  html5QrCode = new Html5Qrcode("qr-reader");
-  html5QrCode.start(
+  const scanner = new Html5Qrcode("qr-reader");
+  html5QrCode = scanner;
+  scanner.start(
     { facingMode: "environment" },
     { fps: 10, qrbox: { width: 250, height: 250 } },
     onQrCodeSuccess,
     () => {} // ignore errors
-  ).catch(err => {
+  ).then(() => {
+    // Closed or switched to manual entry while the camera was starting: turn it off.
+    if (html5QrCode !== scanner) stopCamera(scanner);
+  }).catch(err => {
     console.error("Camera error:", err);
+    if (html5QrCode !== scanner) return; // already closed
+    html5QrCode = null;
     showQrResult(false, "Can't access the camera. Use manual entry instead.");
     switchQrTab('manual');
   });
 }
 
-function stopQrScanner() {
-  if (html5QrCode) {
-    html5QrCode.stop().catch(() => {});
-    html5QrCode = null;
+// html5-qrcode's stop() throws, rather than rejecting, when the camera is not running
+// (permission refused, or still starting). Never let that escape: it would leave the
+// scanner set and make every later Cancel throw before the window closes.
+function stopCamera(scanner) {
+  try {
+    scanner.stop().catch(() => {});
+  } catch {
+    // not running: nothing to stop
   }
+}
+
+function stopQrScanner() {
+  const scanner = html5QrCode;
+  html5QrCode = null;
+  if (scanner) stopCamera(scanner);
 }
 
 async function onQrCodeSuccess(decodedText) {
