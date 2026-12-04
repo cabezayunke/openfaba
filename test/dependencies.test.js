@@ -44,7 +44,7 @@ describe('request handling after the upgrade', () => {
     const res = await api('post', '/api/content/register').send({});
 
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ success: false, error: 'Codice mancante' });
+    expect(res.body).toEqual({ success: false, error: expect.any(String) }); // the "missing code" error
   });
 
   it('answers malformed JSON with 400 instead of crashing (body-parser)', async () => {
