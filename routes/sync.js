@@ -1,7 +1,7 @@
 // /api/sync: write a character's tracks to the device, and delete them.
 import express from 'express';
 import { join } from 'path';
-import { clearCharacterFolder, isCharacterDir, isDeviceConnected, prepareCharacterFolder, trackFileName } from '../helpers/disk.js';
+import { clearCharacterFolder, forgetFolderScan, isCharacterDir, isDeviceConnected, prepareCharacterFolder, trackFileName } from '../helpers/disk.js';
 import { downloadFile } from '../helpers/s3.js';
 
 const router = express.Router();
@@ -70,6 +70,9 @@ router.post('/stream', async (req, res) => {
         results.push({ filename, success: false, error: e.message });
       }
     }
+
+    // A status check during the downloads saw a half-written folder: list it again.
+    forgetFolderScan();
 
     // Step 3: Complete
     const successCount = results.filter(r => r.success).length;

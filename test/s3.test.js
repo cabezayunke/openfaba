@@ -11,7 +11,8 @@ let nextResponse;
 const get = jest.fn((_url, _options, onResponse) => {
   const request = new EventEmitter();
   request.destroy = (err) => request.emit('error', err);
-  process.nextTick(() => {
+  process.nextTick(async () => {
+    await nextResponse.before?.();
     if (nextResponse.error) return request.emit('error', nextResponse.error);
     if (nextResponse.stall) return request.emit('timeout');
     const { body = '', dropAfterBody } = nextResponse;
@@ -135,5 +136,21 @@ describe('the sync endpoint', () => {
     ]);
     expect(get).not.toHaveBeenCalled();
     expect(existsSync(join(process.env.FABA_MOUNT, 'K0128', 'CP01.MKI'))).toBe(false);
+  });
+
+  it('lists the synced tracks right after a sync, even if the device was listed during it', async () => {
+    process.env.FABA_MOUNT = mkdtempSync(join(tmpdir(), 'openfaba-mount-'));
+    const { default: request } = await import('supertest');
+    const { app } = await import('../server.js');
+    const status = async () => (await request(app).get('/api/faba/status').set('Host', 'localhost:3333')).body.contents;
+    // The page's status check arrives while the track is downloading.
+    nextResponse = { status: 200, body: 'mki-bytes', before: status };
+
+    await request(app)
+      .post('/api/sync/stream')
+      .set('Host', 'localhost:3333')
+      .send({ characterDir: 'K0128', tracks: [{ audioUrl: S3 }] });
+
+    expect(await status()).toEqual([{ folder: 'K0128', trackCount: 1 }]);
   });
 });
