@@ -46,8 +46,11 @@ export async function downloadAudio(url) {
     await new Promise((resolve, reject) => {
       execFile('yt-dlp', args, { timeout: TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }, (error, _stdout, stderr) => {
         if (!error) return resolve();
-        if (error.code === 'ENOENT' || /ffmpeg|ffprobe/i.test(stderr ?? '')) {
+        if (error.code === 'ENOENT' || /(ffmpeg|ffprobe)[^\n]*not found/i.test(stderr ?? '')) {
           return reject(Object.assign(new Error(INSTALL_HINT), { status: 501 }));
+        }
+        if (error.killed) {
+          return reject(Object.assign(new Error(`The download took over ${TIMEOUT_MS / 60000} minutes and was stopped`), { status: 504 }));
         }
         const reason = (stderr ?? '').split('\n').find((line) => line.startsWith('ERROR:'));
         reject(Object.assign(new Error(reason?.replace(/^ERROR:\s*/, '') || 'The download failed'), { status: 502 }));

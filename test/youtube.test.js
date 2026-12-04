@@ -74,6 +74,25 @@ describe('POST /api/youtube', () => {
     expect(res.body).toEqual({ error: 'YouTube downloads need yt-dlp and ffmpeg on this computer: brew install yt-dlp ffmpeg' });
   });
 
+  it('is not fooled by a warning that merely mentions ffmpeg', async () => {
+    ytDlp.run = (_command, _args, _options, callback) =>
+      callback(new Error('exit 1'), '', 'WARNING: ffmpeg is older than recommended\nERROR: [youtube] abc: Private video\n');
+
+    const res = await download('https://youtu.be/abc');
+
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ error: '[youtube] abc: Private video' });
+  });
+
+  it('says when a download took too long and was stopped', async () => {
+    ytDlp.run = (_command, _args, _options, callback) => callback(Object.assign(new Error('killed'), { killed: true }), '', '');
+
+    const res = await download('https://youtu.be/abc');
+
+    expect(res.status).toBe(504);
+    expect(res.body).toEqual({ error: 'The download took over 10 minutes and was stopped' });
+  });
+
   it("passes on yt-dlp's reason when a video can't be downloaded", async () => {
     ytDlp.run = (_command, _args, _options, callback) =>
       callback(new Error('exit 1'), '', 'WARNING: something\nERROR: [youtube] abc: Video unavailable\n');

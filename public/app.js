@@ -999,7 +999,8 @@ async function addYouTubeTrack() {
   if (!url) return;
   input.value = '';
   const item = { label: `Downloading ${url}…`, loading: true };
-  trackOrders.modal.push(item);
+  const list = trackOrders.modal; // a new list once the modal is closed or opened again
+  list.push(item);
   renderTrackOrder('modal');
   try {
     const res = await fetch('/api/youtube', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
@@ -1009,11 +1010,11 @@ async function addYouTubeTrack() {
     item.value = new File([await res.blob()], `${title}.mp3`, { type: 'audio/mpeg' });
     item.loading = false;
   } catch (e) {
-    const index = trackOrders.modal.indexOf(item);
-    if (index >= 0) trackOrders.modal.splice(index, 1);
-    alert(`Couldn't add ${url}: ${e.message}`);
+    list.splice(list.indexOf(item), 1);
+    if (list === trackOrders.modal) alert(`Couldn't add ${url}: ${e.message}`);
   }
-  if (trackOrders.modal) renderTrackOrder('modal');
+  // Nothing to update if the modal was closed meanwhile: that download is just dropped.
+  if (list === trackOrders.modal) renderTrackOrder('modal');
 }
 
 // A new figure is created before the modal closes: if that fails (a name the box

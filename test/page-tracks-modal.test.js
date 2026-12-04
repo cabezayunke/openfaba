@@ -244,3 +244,29 @@ it('stops a file dropped outside the drop zone from opening in the browser while
     dom.window.close();
   }
 });
+
+it('drops a download quietly when the modal was closed while it ran', async () => {
+  let answer;
+  const { dom, window, $, names, alerts, ready } = openPage({
+    youtube: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  try {
+    await ready();
+    window.openTracksModal();
+    $('tracks-youtube').value = 'https://youtu.be/abc';
+    const adding = window.addYouTubeTrack();
+    window.closeTracksModal();
+    window.openTracksModal(); // a fresh, empty modal
+
+    answer(json({ error: 'Video unavailable' }, 502));
+    await adding;
+
+    expect(alerts).toEqual([]);
+    expect(names()).toEqual([]);
+  } finally {
+    dom.window.close();
+  }
+});
