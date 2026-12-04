@@ -2,7 +2,7 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
+import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
 import https from 'https';
 import { homedir } from 'os';
 
@@ -50,6 +50,8 @@ let currentTokens = null;
 function loadSavedCredentials() {
   try {
     if (existsSync(CREDENTIALS_FILE)) {
+      // Files saved by earlier versions were world-readable; tighten them on startup.
+      chmodSync(CREDENTIALS_FILE, 0o600);
       const data = JSON.parse(readFileSync(CREDENTIALS_FILE, 'utf8'));
       if (data.tokens) {
         currentTokens = data.tokens;
@@ -66,7 +68,9 @@ function loadSavedCredentials() {
 // Save credentials to file
 function saveCredentials(email, tokens) {
   try {
-    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2));
+    // The file holds a refresh token: owner-only. `mode` only applies when the file is created.
+    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2), { mode: 0o600 });
+    chmodSync(CREDENTIALS_FILE, 0o600);
     console.log('Credentials saved for:', email);
   } catch (e) {
     console.error('Error saving credentials:', e.message);
@@ -446,7 +450,7 @@ app.post('/api/faba/eject', (_req, res) => {
   });
 });
 
-export { app };
+export { app, saveCredentials };
 
 export function startServer(port = PORT) {
   return app.listen(port, HOST, () => {
