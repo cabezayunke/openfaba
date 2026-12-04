@@ -8,7 +8,8 @@ const figures = {};
 for (const line of readFileSync(process.argv[2], 'utf8').split('\n')) {
   const [id, language, name] = line.split('|').slice(1, 4).map((cell) => cell?.trim());
   if (!/^\d{4}$/.test(id ?? '') || !name) continue;
-  const figure = (figures[`K${id}`] ??= { name: [], language: [] });
+  figures[`K${id}`] ??= { name: [], language: [] };
+  const figure = figures[`K${id}`];
   figure.name.push(name);
   figure.language.push(language);
 }
