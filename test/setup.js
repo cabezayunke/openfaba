@@ -8,3 +8,4 @@ import { join } from 'path';
 // (Setting HOME here does not work: os.homedir() reads the real process environment,
 // not the copy Jest gives each test file.)
 process.env.FABA_CREDENTIALS_FILE = join(mkdtempSync(join(tmpdir(), 'openfaba-test-')), '.faba-credentials.json');
+process.env.FABA_CUSTOM_FILE = join(mkdtempSync(join(tmpdir(), 'openfaba-test-')), '.faba-custom.json');

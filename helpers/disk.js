@@ -3,7 +3,8 @@
 // implemented: to support another OS, add an entry for its process.platform value
 // ('linux', 'win32') with the drive's mount path and an eject command.
 import { execFile } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
+import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 const PLATFORMS = {
@@ -50,7 +51,9 @@ export const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.tes
 // Tracks are CP01.MKI, CP02.MKI…, numbered from the track's position in the list.
 export const trackFileName = (index) => `CP${String(index + 1).padStart(2, '0')}.MKI`;
 
-const isTrackFile = (name) => name.endsWith('.MKI');
+// Only real tracks: macOS also writes hidden "._CP01.MKI" files (extended attributes) on the
+// box's FAT drive, and those must not count as tracks.
+const isTrackFile = (name) => /^CP\d{2}\.MKI$/.test(name);
 
 function characterDirPath(characterDir) {
   if (!isCharacterDir(characterDir)) throw new Error(`Invalid device folder: ${characterDir}`);
@@ -58,16 +61,38 @@ function characterDirPath(characterDir) {
 }
 
 // Every character folder on the device that holds at least one track.
+// The box has about 900 folders and a slow USB link, so a full scan takes seconds:
+// it runs without blocking the server, requests that arrive meanwhile share it, and
+// its result is reused for a minute or until this app changes a folder.
+const SCAN_REUSE_MS = 60 * 1000;
+let lastScan = null; // { mountPoint, startedAt, result: Promise }
+
 export function listCharacterFolders() {
   const mountPoint = deviceMountPoint();
-  return readdirSync(mountPoint)
-    .filter((folder) => folder.startsWith('K'))
-    .map((folder) => {
-      const folderPath = join(mountPoint, folder);
-      if (!statSync(folderPath).isDirectory()) return { folder, trackCount: 0 };
-      return { folder, trackCount: readdirSync(folderPath).filter(isTrackFile).length };
-    })
-    .filter((f) => f.trackCount > 0);
+  const reusable = lastScan?.mountPoint === mountPoint && Date.now() - lastScan.startedAt < SCAN_REUSE_MS;
+  if (!reusable) {
+    const scan = { mountPoint, startedAt: Date.now(), result: scanCharacterFolders(mountPoint) };
+    scan.result.catch(() => {
+      if (lastScan === scan) lastScan = null; // retry on the next request
+    });
+    lastScan = scan;
+  }
+  return lastScan.result;
+}
+
+// Called after this app changes a folder, so the next listing shows the change.
+export function forgetFolderScan() {
+  lastScan = null;
+}
+
+async function scanCharacterFolders(mountPoint) {
+  const folders = [];
+  for (const entry of await readdir(mountPoint, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !isCharacterDir(entry.name)) continue;
+    const trackCount = (await readdir(join(mountPoint, entry.name))).filter(isTrackFile).length;
+    if (trackCount > 0) folders.push({ folder: entry.name, trackCount });
+  }
+  return folders;
 }
 
 // Creates the character's folder if needed and removes its old tracks.
@@ -75,6 +100,7 @@ export function listCharacterFolders() {
 export function prepareCharacterFolder(characterDir) {
   const dir = characterDirPath(characterDir);
   mkdirSync(dir, { recursive: true });
+  forgetFolderScan();
   const oldTracks = readdirSync(dir).filter(isTrackFile);
   for (const file of oldTracks) unlinkSync(join(dir, file));
   return { dir, removed: oldTracks.length };
@@ -85,7 +111,54 @@ export function prepareCharacterFolder(characterDir) {
 export function clearCharacterFolder(characterDir) {
   const dir = characterDirPath(characterDir);
   if (!existsSync(dir)) return null;
+  forgetFolderScan();
   const files = readdirSync(dir);
   for (const file of files) unlinkSync(join(dir, file));
   return files.length;
+}
+
+export const characterFolderExists = (characterDir) => existsSync(characterDirPath(characterDir));
+
+// The track functions below read and write whole files on a slow USB drive, so they
+// are async: the server keeps answering other requests meanwhile.
+
+// The number of tracks in the character's folder (0 when it does not exist).
+export async function countTracks(characterDir) {
+  try {
+    return (await readdir(characterDirPath(characterDir))).filter(isTrackFile).length;
+  } catch (e) {
+    if (e.code === 'ENOENT') return 0;
+    throw e;
+  }
+}
+
+// Track numbers start at 1 and fit the two digits of the file name.
+export const isTrackNumber = (n) => Number.isInteger(n) && n >= 1 && n <= 99;
+
+const trackPath = (characterDir, trackNumber) => {
+  if (!isTrackNumber(trackNumber)) throw new Error(`Invalid track number: ${trackNumber}`);
+  return join(characterDirPath(characterDir), trackFileName(trackNumber - 1));
+};
+
+export async function writeTrack(characterDir, trackNumber, data) {
+  const path = trackPath(characterDir, trackNumber);
+  await mkdir(characterDirPath(characterDir), { recursive: true });
+  await writeFile(path, data);
+  forgetFolderScan();
+}
+
+// The track's bytes, or null when it does not exist.
+export async function readTrack(characterDir, trackNumber) {
+  try {
+    return await readFile(trackPath(characterDir, trackNumber));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+// Deletes the character's folder and everything in it.
+export async function removeCharacterFolder(characterDir) {
+  await rm(characterDirPath(characterDir), { recursive: true, force: true });
+  forgetFolderScan();
 }

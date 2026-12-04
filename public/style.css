@@ -746,3 +746,51 @@ input:focus {
   .progress-card { min-width: 0; width: 90%; padding: 24px; }
   .logout-btn { top: 30px; padding: 5px 10px; font-size: 0.72rem; }
 }
+
+/* Custom figures */
+.custom-help {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+}
+
+.nfc-text {
+  font-size: 0.8rem;
+  margin: 6px 0;
+}
+
+.nfc-text code {
+  user-select: all;
+}
+
+.btn-small {
+  padding: 2px 8px;
+  font-size: 0.7rem;
+}
+
+.custom-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.custom-new input[type="text"] {
+  flex: 1 1 200px;
+}
+
+/* Player in the device folder list: a compact mini-player */
+.faba-folder-player {
+  padding: 2px 6px 2px 2px;
+  gap: 4px;
+}
+
+.faba-folder-player .btn-play {
+  width: 24px;
+  height: 24px;
+  font-size: 0.65rem;
+}
+
+.faba-folder-player .player-track-name:empty {
+  display: none;
+}
