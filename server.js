@@ -2,8 +2,9 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
-import https from 'https';
+import { existsSync, mkdirSync, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
+import { downloadFile } from './helpers/s3.js';
+import { deviceMountPoint, ejectDevice, isDeviceConnected } from './helpers/disk.js';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,8 +36,14 @@ const COGNITO_CONFIG = {
 };
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
-const FABA_MOUNT = '/Volumes/FABA-BOX/MKI01';
-const CREDENTIALS_FILE = join(homedir(), '.faba-credentials.json');
+// null on an OS without a known mount location (see helpers/disk.js).
+const FABA_MOUNT = deviceMountPoint();
+
+// Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
+// "../..", would let a request write or delete files outside the device.
+const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.test(dir);
+// Overridable so tests never touch the real file (see test/setup.js).
+const CREDENTIALS_FILE = process.env.FABA_CREDENTIALS_FILE || join(homedir(), '.faba-credentials.json');
 
 // Store tokens in memory
 let currentTokens = null;
@@ -45,6 +52,8 @@ let currentTokens = null;
 function loadSavedCredentials() {
   try {
     if (existsSync(CREDENTIALS_FILE)) {
+      // Files saved by earlier versions were world-readable; tighten them on startup.
+      chmodSync(CREDENTIALS_FILE, 0o600);
       const data = JSON.parse(readFileSync(CREDENTIALS_FILE, 'utf8'));
       if (data.tokens) {
         currentTokens = data.tokens;
@@ -61,7 +70,9 @@ function loadSavedCredentials() {
 // Save credentials to file
 function saveCredentials(email, tokens) {
   try {
-    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2));
+    // The file holds a refresh token: owner-only. `mode` only applies when the file is created.
+    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2), { mode: 0o600 });
+    chmodSync(CREDENTIALS_FILE, 0o600);
     console.log('Credentials saved for:', email);
   } catch (e) {
     console.error('Error saving credentials:', e.message);
@@ -112,40 +123,11 @@ async function fabaApiCall(endpoint, method = 'GET', body = null) {
   return response.json();
 }
 
-// Download file with progress
-function downloadFile(url, destPath) {
-  return new Promise((resolve, reject) => {
-    const file = createWriteStream(destPath);
-
-    https.get(url, (response) => {
-      let downloadedSize = 0;
-
-      response.on('data', (chunk) => {
-        downloadedSize += chunk.length;
-      });
-
-      response.pipe(file);
-
-      file.on('finish', () => {
-        file.close();
-        resolve({ size: downloadedSize });
-      });
-
-      file.on('error', (err) => {
-        unlinkSync(destPath);
-        reject(err);
-      });
-    }).on('error', (err) => {
-      reject(err);
-    });
-  });
-}
-
 // API Routes
 
 // Check if Faba is connected
 app.get('/api/faba/status', (_req, res) => {
-  const connected = existsSync(FABA_MOUNT);
+  const connected = isDeviceConnected();
   let contents = [];
 
   if (connected) {
@@ -273,7 +255,13 @@ app.post('/api/sync/stream', async (req, res) => {
   };
 
   try {
-    if (!existsSync(FABA_MOUNT)) {
+    if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+      sendProgress('error', 'Invalid request', 'Invalid folder or tracks');
+      res.end();
+      return;
+    }
+
+    if (!isDeviceConnected()) {
       sendProgress('error', 'FABA not connected', 'Connect the device and try again');
       res.end();
       return;
@@ -355,7 +343,11 @@ app.post('/api/sync/stream', async (req, res) => {
 app.post('/api/sync/character', async (req, res) => {
   const { characterDir, tracks } = req.body;
 
-  if (!existsSync(FABA_MOUNT)) {
+  if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+    return res.status(400).json({ error: 'Invalid characterDir or tracks' });
+  }
+
+  if (!isDeviceConnected()) {
     return res.status(400).json({ error: 'Faba not connected' });
   }
 
@@ -398,6 +390,12 @@ app.post('/api/sync/character', async (req, res) => {
 // Delete content from Faba
 app.delete('/api/sync/character/:folder', (req, res) => {
   const { folder } = req.params;
+  if (!isCharacterDir(folder)) {
+    return res.status(400).json({ error: 'Invalid folder' });
+  }
+  if (!isDeviceConnected()) {
+    return res.status(400).json({ error: 'Faba not connected' });
+  }
   const targetDir = join(FABA_MOUNT, folder);
 
   if (!existsSync(targetDir)) {
@@ -415,20 +413,17 @@ app.delete('/api/sync/character/:folder', (req, res) => {
   }
 });
 
-// Eject Faba (Mac only)
-app.post('/api/faba/eject', (_req, res) => {
-  const { exec } = require('child_process');
-
-  exec(`diskutil unmount "/Volumes/FABA-BOX"`, (error, stdout) => {
-    if (error) {
-      res.status(500).json({ error: error.message });
-    } else {
-      res.json({ success: true, message: stdout });
-    }
-  });
+// Eject Faba (macOS only for now, see helpers/disk.js)
+app.post('/api/faba/eject', async (_req, res) => {
+  try {
+    const message = await ejectDevice();
+    res.json({ success: true, message });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
-export { app };
+export { app, saveCredentials };
 
 export function startServer(port = PORT) {
   return app.listen(port, HOST, () => {
