@@ -432,7 +432,7 @@ app.post('/api/faba/eject', (_req, res) => {
   });
 });
 
-export { app };
+export { app, saveCredentials };
 
 export function startServer(port = PORT) {
   return app.listen(port, HOST, () => {
