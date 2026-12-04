@@ -7,6 +7,7 @@ let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
 let customListedWithBox = false; // the names are on the box: list again when it is plugged in or out
 let customTracks = {}; // folder -> [{ audioUrl, title }], played back by the server
 let deviceTracks = {}; // 'device-' + folder -> [{ audioUrl, title }], read from the box
+let knownFigures = {}; // folder -> { name, language }, from myfaba-hacks' list of figure IDs
 let currentPlayer = null; // { audio, folder, trackIndex }
 
 // Check Faba status on load
@@ -535,16 +536,17 @@ function renderFabaFolders() {
     return;
   }
 
-  const sortedContents = [...fabaContents].sort((a, b) => {
-    const aKnown = characterMap[a.folder] ? 1 : 0;
-    const bKnown = characterMap[b.folder] ? 1 : 0;
-    return bKnown - aKnown;
-  });
+  // Your content (bought or custom) first, then figures with a known name, then the rest.
+  const custom = customNames();
+  const rank = (folder) => (characterMap[folder] || custom[folder] ? 0 : knownFigures[folder] ? 1 : 2);
+  const sortedContents = [...fabaContents].sort((a, b) => rank(a.folder) - rank(b.folder));
 
   deviceTracks = {};
   foldersDiv.innerHTML = sortedContents.map(f => {
-    const char = characterMap[f.folder] || customNames()[f.folder];
-    const name = char ? char.title : f.folder;
+    const char = characterMap[f.folder] || custom[f.folder];
+    const known = knownFigures[f.folder];
+    const name = char?.title || known?.name || f.folder;
+    const language = !char && known ? `<span class="faba-folder-language">${escapeHtml(known.language)}</span>` : '';
     const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
     const key = `device-${f.folder}`;
     deviceTracks[key] = Array.from({ length: f.trackCount }, (_, i) => ({
@@ -556,7 +558,7 @@ function renderFabaFolders() {
     return `
       <div class="faba-folder">
         ${img}
-        <span class="faba-folder-name">${escapeHtml(name)}</span>
+        <span class="faba-folder-name">${escapeHtml(name)}${language}</span>
         <span class="track-count">${escapeHtml(f.trackCount)} tracks</span>
         <div class="mini-player faba-folder-player" id="player-${keyHtml}">
           <button class="btn-play" onclick="togglePlay(${keyArg})" title="Play from the device">&#9654;</button>
@@ -709,7 +711,17 @@ async function refreshFabaContents() {
   }
 }
 
+async function loadKnownFigures() {
+  try {
+    knownFigures = await (await fetch('/known-figures.json')).json();
+    renderFabaFolders();
+  } catch (e) {
+    console.error('Error loading the known figures:', e); // the list just shows folder numbers
+  }
+}
+
 // Initialize
+loadKnownFigures();
 renderFabaFolders();
 checkFabaStatus();
 checkAuthStatus();

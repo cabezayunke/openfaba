@@ -167,6 +167,11 @@ The login is saved to `~/.faba-credentials.json`, readable by the owner only
 `index.html` with `style.css` and `app.js`, a classic script (not a module) so the
 `onclick` handlers find its functions. No build step.
 
+`known-figures.json` names the official figures by folder (`K0010` → name, language),
+so the device list can name figures that are not on your account. It is built from
+`TAGS.md` in [myfaba-hacks](https://github.com/wansors/myfaba-hacks) by
+`node scripts/known-figures.mjs path/to/TAGS.md`.
+
 ### UI components
 
 1. **Status bar** - FABA connection and login status
