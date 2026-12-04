@@ -50,7 +50,8 @@ describe('POST /api/youtube', () => {
     const [command, args] = execFile.mock.calls[0];
     expect(command).toBe('yt-dlp');
     expect(args.slice(-2)).toEqual(['--', 'https://youtu.be/abc']); // never read as an option
-    expect(args).toEqual(expect.arrayContaining(['--no-playlist', '--extract-audio', 'mp3']));
+    expect(args).toEqual(expect.arrayContaining(['--ignore-config', '--no-playlist', '--extract-audio', 'mp3']));
+    expect(args[args.indexOf('--playlist-items') + 1]).toBe('1'); // a playlist link: one video, not all
   });
 
   it('refuses anything but a YouTube link, without running yt-dlp', async () => {
@@ -81,6 +82,18 @@ describe('POST /api/youtube', () => {
 
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: '[youtube] abc: Video unavailable' });
+  });
+
+  it('refuses an MP3 too big to be a track', async () => {
+    ytDlp.run = (_command, args, _options, callback) => {
+      writeFileSync(outputOf(args).replace('%(title)s.%(ext)s', 'Long.mp3'), Buffer.alloc(100 * 1024 * 1024 + 1));
+      callback(null, '', '');
+    };
+
+    const res = await download('https://youtu.be/abc');
+
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'The MP3 is over 100MB, too big for a track' });
   });
 
   it('says when no MP3 came out, e.g. a video over the size limit', async () => {

@@ -11,7 +11,7 @@ async function waitFor(check) {
 
 const json = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => structuredClone(body) });
 
-function openPage({ youtube } = {}) {
+function openPage({ youtube, createFigure = () => json({ id: '5001', name: 'New', folder: 'K5001', nfcText: '02190530500100', trackCount: 0, tracks: [] }) } = {}) {
   const requests = [];
   const alerts = [];
   const dom = new JSDOM(pageHtml(), {
@@ -23,6 +23,7 @@ function openPage({ youtube } = {}) {
         const method = options.method ?? 'GET';
         requests.push({ method, path, body: options.body });
         if (path === '/api/youtube') return youtube(JSON.parse(options.body).url);
+        if (method === 'POST' && path === '/api/custom') return createFigure(JSON.parse(options.body));
         return json(
           {
             'GET /api/faba/status': { connected: true, contents: [] },
@@ -31,7 +32,6 @@ function openPage({ youtube } = {}) {
               connected: true,
               figures: [{ id: '5000', name: 'Songs', folder: 'K5000', nfcText: '02190530500000', trackCount: 2, tracks: [] }],
             },
-            'POST /api/custom': { id: '5001', name: 'New', folder: 'K5001', nfcText: '02190530500100', trackCount: 0, tracks: [] },
           }[`${method} ${path}`] ?? {},
         );
       };
@@ -169,6 +169,77 @@ it('closes with Cancel or Escape without adding anything', async () => {
     expect(uploads()).toEqual([]);
     window.openTracksModal();
     expect(window.document.querySelectorAll('#order-modal li')).toHaveLength(0); // starts empty again
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('keeps the modal and its tracks when the figure cannot be created', async () => {
+  const { dom, window, $, names, file, alerts, uploads, ready } = openPage({
+    createFigure: () => json({ error: 'FABA not connected' }, 400),
+  });
+  try {
+    await ready();
+    window.openTracksModal();
+    window.addTrackFiles([file('a.mp3')]);
+    $('tracks-name').value = 'New';
+
+    await window.saveTracksModal(new window.Event('submit'));
+
+    expect(alerts).toEqual(['Error: FABA not connected']);
+    expect($('tracks-modal').classList.contains('hidden')).toBe(false);
+    expect(names()).toEqual(['a']);
+    expect($('tracks-save').disabled).toBe(false); // can try again
+    expect(uploads()).toEqual([]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('creates the figure once when Save is pressed twice, and asks for a name first', async () => {
+  let created = 0;
+  let finishCreating;
+  const { dom, window, $, file, alerts, ready } = openPage({
+    createFigure: () =>
+      new Promise((resolve) => {
+        created++;
+        finishCreating = () => resolve(json({ id: '5001', name: 'New', folder: 'K5001', nfcText: '02190530500100', trackCount: 0, tracks: [] }));
+      }),
+  });
+  try {
+    await ready();
+    window.openTracksModal();
+    window.addTrackFiles([file('a.mp3')]);
+    $('tracks-name').value = '   ';
+    await window.saveTracksModal(new window.Event('submit'));
+    expect(alerts).toEqual(['Give the figure a name.']);
+
+    $('tracks-name').value = 'New';
+    const first = window.saveTracksModal(new window.Event('submit'));
+    const second = window.saveTracksModal(new window.Event('submit'));
+    finishCreating();
+    await Promise.all([first, second]);
+
+    expect(created).toBe(1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('stops a file dropped outside the drop zone from opening in the browser while the modal is open', async () => {
+  const { dom, window, ready } = openPage();
+  try {
+    await ready();
+    const dropOnPage = () => {
+      const drop = new window.Event('drop', { cancelable: true, bubbles: true });
+      window.document.body.dispatchEvent(drop);
+      return drop.defaultPrevented;
+    };
+    expect(dropOnPage()).toBe(false); // the page is left alone otherwise
+
+    window.openTracksModal();
+
+    expect(dropOnPage()).toBe(true);
   } finally {
     dom.window.close();
   }

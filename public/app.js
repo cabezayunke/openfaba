@@ -451,6 +451,14 @@ function finishProgress(step, title, detail) {
   close.focus();
 }
 
+// While the tracks modal is open, a file dropped outside its drop zone must not make
+// the browser leave the page to open it.
+for (const type of ['dragover', 'drop']) {
+  document.addEventListener(type, (event) => {
+    if (!document.getElementById('tracks-modal').classList.contains('hidden')) event.preventDefault();
+  });
+}
+
 // Escape closes the overlay once it can be closed, and the tracks modal.
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
@@ -1008,16 +1016,29 @@ async function addYouTubeTrack() {
   if (trackOrders.modal) renderTrackOrder('modal');
 }
 
-function saveTracksModal(event) {
+// A new figure is created before the modal closes: if that fails (a name the box
+// refuses, the box unplugged), the modal stays open with its tracks, nothing lost.
+async function saveTracksModal(event) {
   event.preventDefault();
+  const save = document.getElementById('tracks-save');
+  if (save.disabled) return; // nothing to add, a download running, or already saving
   const files = trackOrders.modal.map(item => item.value);
-  const existing = tracksModalFigure;
-  const name = document.getElementById('tracks-name').value;
+  let figure = tracksModalFigure;
+  const firstNumber = figure ? (figure.trackCount || 0) + 1 : 1;
+  if (!figure) {
+    const name = document.getElementById('tracks-name').value.trim();
+    if (!name) return alert('Give the figure a name.');
+    save.disabled = true;
+    try {
+      figure = await customRequest('POST', '/api/custom', { name });
+    } catch (e) {
+      alert('Error: ' + e.message);
+      updateTracksModal();
+      return;
+    }
+  }
   closeTracksModal();
-  return changeCustomFigures(async () => {
-    const figure = existing ?? (await customRequest('POST', '/api/custom', { name }));
-    await uploadCustomTracks(figure, files, existing ? (existing.trackCount || 0) + 1 : 1);
-  });
+  return changeCustomFigures(() => uploadCustomTracks(figure, files, firstNumber));
 }
 
 function editTrackOrder(id) {

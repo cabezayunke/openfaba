@@ -169,7 +169,8 @@ GET /api/custom/:id/tracks/:number     (needs the box)
 POST /api/youtube
   Body: { url }  (https YouTube links only)
   Response: the audio as audio/mpeg, its title in X-Track-Title (URI-encoded).
-  Runs yt-dlp (with ffmpeg) without a shell, the URL after `--`, one video, up to 100 MB,
+  Runs yt-dlp (with ffmpeg) without a shell or its config file, the URL after `--`, one video
+  (a playlist link gives its first), up to 100 MB (413 above),
   in a temporary folder that is removed afterwards. 501 with how to install them when
   they're missing; 502 with yt-dlp's reason when a video can't be downloaded.
 ```

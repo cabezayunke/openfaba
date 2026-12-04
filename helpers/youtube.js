@@ -18,7 +18,8 @@ export function isYouTubeUrl(url) {
 }
 
 export const INSTALL_HINT = 'YouTube downloads need yt-dlp and ffmpeg on this computer: brew install yt-dlp ffmpeg';
-const MAX_SIZE = '100M'; // the most a track upload takes
+const MAX_SIZE = '100M';
+const MAX_BYTES = 100 * 1024 * 1024; // the most a track upload takes
 const TIMEOUT_MS = 10 * 60 * 1000;
 
 // Resolves to { title, mp3 }. Errors say what went wrong in a sentence for the page.
@@ -27,7 +28,10 @@ export async function downloadAudio(url) {
   const dir = await mkdtemp(join(tmpdir(), 'openfaba-youtube-'));
   try {
     const args = [
+      '--ignore-config', // a yt-dlp config on this computer can't change what comes out
       '--no-playlist', // a video in a playlist: just that video
+      '--playlist-items',
+      '1', // a playlist link: its first video, never the whole list
       '--extract-audio',
       '--audio-format',
       'mp3',
@@ -51,7 +55,9 @@ export async function downloadAudio(url) {
     });
     const file = (await readdir(dir)).find((name) => name.toLowerCase().endsWith('.mp3'));
     if (!file) throw Object.assign(new Error(`No MP3 came out: the video may be over ${MAX_SIZE}B`), { status: 502 });
-    return { title: file.slice(0, -'.mp3'.length), mp3: await readFile(join(dir, file)) };
+    const mp3 = await readFile(join(dir, file));
+    if (mp3.length > MAX_BYTES) throw Object.assign(new Error(`The MP3 is over ${MAX_SIZE}B, too big for a track`), { status: 413 });
+    return { title: file.slice(0, -'.mp3'.length), mp3 };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
