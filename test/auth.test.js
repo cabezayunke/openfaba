@@ -2,8 +2,11 @@ import { jest } from '@jest/globals';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 
 // A JWT whose `exp` claim is `secondsFromNow` ahead (negative: already expired).
+// One "now" for the whole file: a test that builds the same token twice must get the
+// same text even if the clock ticks over a second in between.
+const NOW = Math.floor(Date.now() / 1000);
 const jwt = (name, secondsFromNow) => {
-  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + secondsFromNow })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ exp: NOW + secondsFromNow })).toString('base64url');
   return `header.${payload}.${name}`;
 };
 
