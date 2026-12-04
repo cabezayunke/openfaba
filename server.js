@@ -1,8 +1,8 @@
 import express from 'express';
-import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, unlinkSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
+import { realpathSync } from 'fs';
+import { isLoggedIn, login, logout, myFabaApi } from './helpers/auth.js';
 import { downloadFile } from './helpers/s3.js';
 import {
   clearCharacterFolder,
@@ -14,7 +14,6 @@ import {
   prepareCharacterFolder,
   trackFileName,
 } from './helpers/disk.js';
-import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -38,94 +37,6 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.static(join(__dirname, 'public')));
 
-// Cognito configuration (from myFaba app)
-const COGNITO_CONFIG = {
-  UserPoolId: 'eu-west-3_55n00IVB6',
-  ClientId: '578g34gv9hski7agkj66ecrcup'
-};
-
-const API_BASE = 'https://cms.myfaba.com/api/v1';
-// Overridable so tests never touch the real file (see test/setup.js).
-const CREDENTIALS_FILE = process.env.FABA_CREDENTIALS_FILE || join(homedir(), '.faba-credentials.json');
-
-// Store tokens in memory
-let currentTokens = null;
-
-// Load saved credentials on startup
-function loadSavedCredentials() {
-  try {
-    if (existsSync(CREDENTIALS_FILE)) {
-      // Files saved by earlier versions were world-readable; tighten them on startup.
-      chmodSync(CREDENTIALS_FILE, 0o600);
-      const data = JSON.parse(readFileSync(CREDENTIALS_FILE, 'utf8'));
-      if (data.tokens) {
-        currentTokens = data.tokens;
-        console.log('Loaded saved credentials for:', data.email);
-        return true;
-      }
-    }
-  } catch (e) {
-    console.error('Error loading credentials:', e.message);
-  }
-  return false;
-}
-
-// Save credentials to file
-function saveCredentials(email, tokens) {
-  try {
-    // The file holds a refresh token: owner-only. `mode` only applies when the file is created.
-    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2), { mode: 0o600 });
-    chmodSync(CREDENTIALS_FILE, 0o600);
-    console.log('Credentials saved for:', email);
-  } catch (e) {
-    console.error('Error saving credentials:', e.message);
-  }
-}
-
-// Clear saved credentials
-function clearCredentials() {
-  try {
-    if (existsSync(CREDENTIALS_FILE)) {
-      unlinkSync(CREDENTIALS_FILE);
-    }
-  } catch (e) {
-    console.error('Error clearing credentials:', e.message);
-  }
-}
-
-// Load credentials at startup
-loadSavedCredentials();
-
-// Initialize Cognito
-const userPool = new CognitoUserPool(COGNITO_CONFIG);
-
-// Helper to make authenticated API calls
-async function fabaApiCall(endpoint, method = 'GET', body = null) {
-  if (!currentTokens) {
-    throw new Error('Not authenticated');
-  }
-
-  const options = {
-    method,
-    headers: {
-      'Authorization': `Bearer ${currentTokens.idToken}`,
-      'Content-Type': 'application/json'
-    }
-  };
-
-  if (body) {
-    options.body = JSON.stringify(body);
-  }
-
-  const response = await fetch(`${API_BASE}${endpoint}`, options);
-
-  if (!response.ok) {
-    throw new Error(`API error: ${response.status}`);
-  }
-
-  return response.json();
-}
-
 // API Routes
 
 // Check if Faba is connected
@@ -145,52 +56,32 @@ app.get('/api/faba/status', (_req, res) => {
 });
 
 // Login
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
-
-  const authDetails = new AuthenticationDetails({
-    Username: email,
-    Password: password
-  });
-
-  const cognitoUser = new CognitoUser({
-    Username: email,
-    Pool: userPool
-  });
-
-  cognitoUser.authenticateUser(authDetails, {
-    onSuccess: (result) => {
-      currentTokens = {
-        idToken: result.getIdToken().getJwtToken(),
-        accessToken: result.getAccessToken().getJwtToken(),
-        refreshToken: result.getRefreshToken().getToken()
-      };
-      saveCredentials(email, currentTokens);
-      res.json({ success: true, email });
-    },
-    onFailure: (err) => {
-      console.error('Auth error:', err);
-      res.status(401).json({ success: false, error: err.message });
-    }
-  });
+  try {
+    await login(email, password);
+    res.json({ success: true, email });
+  } catch (err) {
+    console.error('Auth error:', err);
+    res.status(401).json({ success: false, error: err.message });
+  }
 });
 
 // Logout
 app.post('/api/auth/logout', (_req, res) => {
-  currentTokens = null;
-  clearCredentials();
+  logout();
   res.json({ success: true });
 });
 
 // Check auth status
 app.get('/api/auth/status', (_req, res) => {
-  res.json({ authenticated: !!currentTokens });
+  res.json({ authenticated: isLoggedIn() });
 });
 
 // Get user's characters/content
 app.get('/api/content/characters', async (_req, res) => {
   try {
-    const data = await fabaApiCall('/user/characters');
+    const data = await myFabaApi('/user/characters');
     res.json(data);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -200,7 +91,7 @@ app.get('/api/content/characters', async (_req, res) => {
 // Get audio details for a character
 app.get('/api/content/audio/:characterId', async (req, res) => {
   try {
-    const data = await fabaApiCall(`/user/audio?characterId=${req.params.characterId}`);
+    const data = await myFabaApi(`/user/audio?characterId=${req.params.characterId}`);
     res.json(data);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -215,7 +106,7 @@ app.post('/api/content/register', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Missing code' });
     }
 
-    const data = await fabaApiCall('/miniature/pair', 'POST', { code });
+    const data = await myFabaApi('/miniature/pair', 'POST', { code });
 
     if (data.result) {
       res.json({
@@ -348,7 +239,7 @@ app.post('/api/faba/eject', async (_req, res) => {
   }
 });
 
-export { app, saveCredentials };
+export { app };
 
 export function startServer(port = PORT) {
   return app.listen(port, HOST, () => {
