@@ -12,7 +12,7 @@ const eject = () => request(app).post('/api/faba/eject').set('Host', 'localhost:
 beforeEach(() => execFile.mockReset());
 
 it('unmounts the FABA volume with diskutil, without a shell', async () => {
-  execFile.mockImplementation((cmd, args, callback) => callback(null, 'Volume FABA-BOX unmounted'));
+  execFile.mockImplementation((_cmd, _args, callback) => callback(null, 'Volume FABA-BOX unmounted'));
 
   const res = await eject();
 
@@ -22,7 +22,7 @@ it('unmounts the FABA volume with diskutil, without a shell', async () => {
 });
 
 it('returns 500 with the error when the unmount fails', async () => {
-  execFile.mockImplementation((cmd, args, callback) => callback(new Error('Unmount failed for /Volumes/FABA-BOX')));
+  execFile.mockImplementation((_cmd, _args, callback) => callback(new Error('Unmount failed for /Volumes/FABA-BOX')));
 
   const res = await eject();
 
