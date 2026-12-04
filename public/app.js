@@ -314,7 +314,7 @@ async function syncCharacter(characterId, characterDir, characterName) {
           await checkFabaStatus(); // redraws the content too
           if (failed.length === 0) {
             finishProgress('complete', document.getElementById('progress-title').textContent, document.getElementById('progress-detail').textContent);
-            setTimeout(hideProgress, 1500);
+            closeProgressSoon(1500);
           } else {
             const lines = failed.map(r => `${r.filename}: ${r.error}`).join('\n');
             finishProgress('error', `${failed.length} of ${results.length} tracks failed`, `${lines}\nPress Sync again to retry them.`);
@@ -387,7 +387,15 @@ async function ejectFaba() {
 }
 
 // Progress helpers
+let progressCloseTimer = null; // closes a finished overlay; cancelled when a new task starts
+
+function closeProgressSoon(ms) {
+  clearTimeout(progressCloseTimer);
+  progressCloseTimer = setTimeout(hideProgress, ms);
+}
+
 function showProgress(step, title, stepText, detail) {
+  clearTimeout(progressCloseTimer); // a sync that just finished must not close this one
   document.getElementById('progress-close').classList.add('hidden');
   document.getElementById('progress-title').textContent = title;
   document.getElementById('progress-step').textContent = stepText;

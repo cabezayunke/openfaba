@@ -121,6 +121,24 @@ it('says so when the stream ends before the sync finished, instead of hanging', 
   expect(closeButtonShown()).toBe(true);
 });
 
+it("never closes the next task's overlay when a finished sync closes itself", async () => {
+  await loadPage([
+    event('complete', 'Sync complete!', '1 tracks synced to FABA', 1, 1),
+    event('done', 'done', results({ filename: 'CP01.MKI', success: true }), 1, 1),
+  ]);
+  const timers = [];
+  window.setTimeout = (fn) => timers.push(fn) && timers.length; // hold the page's timers
+  window.clearTimeout = (id) => {
+    if (id) timers[id - 1] = () => {};
+  };
+  await window.syncCharacter('1', 'K0128', 'Test');
+
+  window.showProgress('download', 'Syncing another one', '', ''); // started within 1.5 s
+  for (const fn of timers) fn();
+
+  expect(overlayOpen()).toBe(true);
+});
+
 it('cannot be closed with Escape while the sync is still running', async () => {
   await loadPage([]);
   window.showProgress('download', 'Syncing', '', '');
