@@ -2,8 +2,8 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
-import https from 'https';
+import { existsSync, mkdirSync, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
+import { downloadFile } from './helpers/s3.js';
 import { execFile } from 'child_process';
 import { homedir } from 'os';
 
@@ -36,7 +36,12 @@ const COGNITO_CONFIG = {
 };
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
-const FABA_MOUNT = '/Volumes/FABA-BOX/MKI01';
+// Overridable so tests can point it at a temporary folder.
+const FABA_MOUNT = process.env.FABA_MOUNT || '/Volumes/FABA-BOX/MKI01';
+
+// Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
+// "../..", would let a request write or delete files outside the device.
+const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.test(dir);
 const CREDENTIALS_FILE = join(homedir(), '.faba-credentials.json');
 
 // Store tokens in memory
@@ -46,6 +51,8 @@ let currentTokens = null;
 function loadSavedCredentials() {
   try {
     if (existsSync(CREDENTIALS_FILE)) {
+      // Files saved by earlier versions were world-readable; tighten them on startup.
+      chmodSync(CREDENTIALS_FILE, 0o600);
       const data = JSON.parse(readFileSync(CREDENTIALS_FILE, 'utf8'));
       if (data.tokens) {
         currentTokens = data.tokens;
@@ -62,7 +69,9 @@ function loadSavedCredentials() {
 // Save credentials to file
 function saveCredentials(email, tokens) {
   try {
-    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2));
+    // The file holds a refresh token: owner-only. `mode` only applies when the file is created.
+    writeFileSync(CREDENTIALS_FILE, JSON.stringify({ email, tokens }, null, 2), { mode: 0o600 });
+    chmodSync(CREDENTIALS_FILE, 0o600);
     console.log('Credentials saved for:', email);
   } catch (e) {
     console.error('Error saving credentials:', e.message);
@@ -111,35 +120,6 @@ async function fabaApiCall(endpoint, method = 'GET', body = null) {
   }
 
   return response.json();
-}
-
-// Download file with progress
-function downloadFile(url, destPath) {
-  return new Promise((resolve, reject) => {
-    const file = createWriteStream(destPath);
-
-    https.get(url, (response) => {
-      let downloadedSize = 0;
-
-      response.on('data', (chunk) => {
-        downloadedSize += chunk.length;
-      });
-
-      response.pipe(file);
-
-      file.on('finish', () => {
-        file.close();
-        resolve({ size: downloadedSize });
-      });
-
-      file.on('error', (err) => {
-        unlinkSync(destPath);
-        reject(err);
-      });
-    }).on('error', (err) => {
-      reject(err);
-    });
-  });
 }
 
 // API Routes
@@ -274,6 +254,12 @@ app.post('/api/sync/stream', async (req, res) => {
   };
 
   try {
+    if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+      sendProgress('error', 'Invalid request', 'Invalid folder or tracks');
+      res.end();
+      return;
+    }
+
     if (!existsSync(FABA_MOUNT)) {
       sendProgress('error', 'FABA non collegato', 'Collega il dispositivo e riprova');
       res.end();
@@ -356,6 +342,10 @@ app.post('/api/sync/stream', async (req, res) => {
 app.post('/api/sync/character', async (req, res) => {
   const { characterDir, tracks } = req.body;
 
+  if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
+    return res.status(400).json({ error: 'Invalid characterDir or tracks' });
+  }
+
   if (!existsSync(FABA_MOUNT)) {
     return res.status(400).json({ error: 'Faba not connected' });
   }
@@ -399,6 +389,9 @@ app.post('/api/sync/character', async (req, res) => {
 // Delete content from Faba
 app.delete('/api/sync/character/:folder', (req, res) => {
   const { folder } = req.params;
+  if (!isCharacterDir(folder)) {
+    return res.status(400).json({ error: 'Invalid folder' });
+  }
   const targetDir = join(FABA_MOUNT, folder);
 
   if (!existsSync(targetDir)) {
@@ -428,7 +421,7 @@ app.post('/api/faba/eject', (_req, res) => {
   });
 });
 
-export { app };
+export { app, saveCredentials };
 
 export function startServer(port = PORT) {
   return app.listen(port, HOST, () => {
