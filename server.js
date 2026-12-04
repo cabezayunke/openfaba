@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, mkdirSync, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
 import { downloadFile } from './helpers/s3.js';
-import { execFile } from 'child_process';
+import { deviceMountPoint, ejectDevice, isDeviceConnected } from './helpers/disk.js';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -36,8 +36,8 @@ const COGNITO_CONFIG = {
 };
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
-// Overridable so tests can point it at a temporary folder.
-const FABA_MOUNT = process.env.FABA_MOUNT || '/Volumes/FABA-BOX/MKI01';
+// null on an OS without a known mount location (see helpers/disk.js).
+const FABA_MOUNT = deviceMountPoint();
 
 // Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
 // "../..", would let a request write or delete files outside the device.
@@ -126,7 +126,7 @@ async function fabaApiCall(endpoint, method = 'GET', body = null) {
 
 // Check if Faba is connected
 app.get('/api/faba/status', (_req, res) => {
-  const connected = existsSync(FABA_MOUNT);
+  const connected = isDeviceConnected();
   let contents = [];
 
   if (connected) {
@@ -260,7 +260,7 @@ app.post('/api/sync/stream', async (req, res) => {
       return;
     }
 
-    if (!existsSync(FABA_MOUNT)) {
+    if (!isDeviceConnected()) {
       sendProgress('error', 'FABA non collegato', 'Collega il dispositivo e riprova');
       res.end();
       return;
@@ -346,7 +346,7 @@ app.post('/api/sync/character', async (req, res) => {
     return res.status(400).json({ error: 'Invalid characterDir or tracks' });
   }
 
-  if (!existsSync(FABA_MOUNT)) {
+  if (!isDeviceConnected()) {
     return res.status(400).json({ error: 'Faba not connected' });
   }
 
@@ -392,6 +392,9 @@ app.delete('/api/sync/character/:folder', (req, res) => {
   if (!isCharacterDir(folder)) {
     return res.status(400).json({ error: 'Invalid folder' });
   }
+  if (!isDeviceConnected()) {
+    return res.status(400).json({ error: 'Faba not connected' });
+  }
   const targetDir = join(FABA_MOUNT, folder);
 
   if (!existsSync(targetDir)) {
@@ -409,16 +412,14 @@ app.delete('/api/sync/character/:folder', (req, res) => {
   }
 });
 
-// Eject Faba (Mac only)
-app.post('/api/faba/eject', (_req, res) => {
-  // `require` does not exist in an ES module, so this endpoint always threw before.
-  execFile('diskutil', ['unmount', '/Volumes/FABA-BOX'], (error, stdout) => {
-    if (error) {
-      res.status(500).json({ error: error.message });
-    } else {
-      res.json({ success: true, message: stdout });
-    }
-  });
+// Eject Faba (macOS only for now, see helpers/disk.js)
+app.post('/api/faba/eject', async (_req, res) => {
+  try {
+    const message = await ejectDevice();
+    res.json({ success: true, message });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
 export { app, saveCredentials };
