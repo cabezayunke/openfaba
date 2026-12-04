@@ -35,7 +35,8 @@ const COGNITO_CONFIG = {
 };
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
-const FABA_MOUNT = '/Volumes/FABA-BOX/MKI01';
+// Overridable so tests can point it at a temporary folder.
+const FABA_MOUNT = process.env.FABA_MOUNT || '/Volumes/FABA-BOX/MKI01';
 
 // Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
 // "../..", would let a request write or delete files outside the device.
