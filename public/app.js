@@ -1,5 +1,5 @@
 let fabaConnected = false;
-let fabaContents = [];
+let fabaContents = null; // null until the box has been read
 let characterMap = {}; // folder -> { title, image }
 let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
 let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
@@ -9,13 +9,13 @@ let deviceTracks = {}; // 'device-' + folder -> [{ audioUrl, title }], read from
 let currentPlayer = null; // { audio, folder, trackIndex }
 
 // Check Faba status on load
-async function checkFabaStatus() {
+async function checkFabaStatus(refresh = false) {
   try {
-    const res = await fetch('/api/faba/status');
+    const res = await fetch(refresh ? '/api/faba/status?refresh=1' : '/api/faba/status');
     const data = await res.json();
 
     fabaConnected = data.connected;
-    fabaContents = data.contents || [];
+    fabaContents = data.connected ? data.contents || [] : null;
 
     const dot = document.getElementById('faba-status-dot');
     const text = document.getElementById('faba-status-text');
@@ -183,7 +183,7 @@ async function loadContent() {
 
     grid.innerHTML = sortedChars.map(char => {
       const normalizedDir = normalizeCharDir(char.characterDir);
-      const fabaEntry = fabaContents.find(f => f.folder === normalizedDir);
+      const fabaEntry = fabaContents?.find(f => f.folder === normalizedDir);
       const isSynced = !!fabaEntry;
       const title = char.title || char.character || 'Untitled';
       const trackCount = trackCounts[normalizedDir] || 0;
@@ -519,6 +519,10 @@ function renderFabaFolders() {
   const foldersDiv = document.getElementById('faba-folders');
   if (!foldersDiv) return;
 
+  if (fabaContents === null) {
+    foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Reading the device…</p>';
+    return;
+  }
   if (fabaContents.length === 0) {
     foldersDiv.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No content on the device</p>';
     return;
@@ -684,7 +688,22 @@ function showQrResult(success, message) {
   el.textContent = message;
 }
 
+// Reads the box again: the list is only re-read on request, after this app changes
+// it, or when the box is plugged in, because a full read of a slow box takes minutes.
+async function refreshFabaContents() {
+  const button = document.getElementById('faba-refresh');
+  button.disabled = true;
+  button.textContent = 'Reading…';
+  try {
+    await checkFabaStatus(true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Refresh';
+  }
+}
+
 // Initialize
+renderFabaFolders();
 checkFabaStatus();
 checkAuthStatus();
 loadCustomFigures();

@@ -63,15 +63,14 @@ function characterDirPath(characterDir) {
 // Every character folder on the device that holds at least one track.
 // The box has about 900 folders and a slow USB link, so a full scan takes seconds:
 // it runs without blocking the server, requests that arrive meanwhile share it, and
-// its result is reused for a minute or until this app changes a folder.
-const SCAN_REUSE_MS = 60 * 1000;
-let lastScan = null; // { mountPoint, startedAt, result: Promise }
+// its result is reused until this app changes a folder, the box is unplugged, or
+// the user presses Refresh. Re-reading on a timer kept a slow box busy for good.
+let lastScan = null; // { mountPoint, result: Promise }
 
 export function listCharacterFolders() {
   const mountPoint = deviceMountPoint();
-  const reusable = lastScan?.mountPoint === mountPoint && Date.now() - lastScan.startedAt < SCAN_REUSE_MS;
-  if (!reusable) {
-    const scan = { mountPoint, startedAt: Date.now(), result: scanCharacterFolders(mountPoint) };
+  if (lastScan?.mountPoint !== mountPoint) {
+    const scan = { mountPoint, result: scanCharacterFolders(mountPoint) };
     scan.result.catch(() => {
       if (lastScan === scan) lastScan = null; // retry on the next request
     });
@@ -80,7 +79,8 @@ export function listCharacterFolders() {
   return lastScan.result;
 }
 
-// Called after this app changes a folder, so the next listing shows the change.
+// Called after this app changes a folder, on Refresh and when the box is unplugged,
+// so the next listing reads the box again.
 export function forgetFolderScan() {
   lastScan = null;
 }

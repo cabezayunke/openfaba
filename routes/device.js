@@ -1,15 +1,26 @@
 // /api/faba: the FABA device's connection status, its tracks, and eject.
 import express from 'express';
-import { deviceMountPoint, ejectDevice, isCharacterDir, isDeviceConnected, isTrackNumber, listCharacterFolders, readTrack } from '../helpers/disk.js';
+import {
+  deviceMountPoint,
+  ejectDevice,
+  forgetFolderScan,
+  isCharacterDir,
+  isDeviceConnected,
+  isTrackNumber,
+  listCharacterFolders,
+  readTrack,
+} from '../helpers/disk.js';
 import { decrypt } from '../helpers/mki.js';
 
 const router = express.Router();
 
-// Check if Faba is connected
-router.get('/status', async (_req, res) => {
+// Check if Faba is connected. The folder list is read once and reused;
+// ?refresh=1 (the Refresh button) reads the box again.
+router.get('/status', async (req, res) => {
   const connected = isDeviceConnected();
   let contents = [];
 
+  if (!connected || req.query.refresh) forgetFolderScan(); // a box plugged back in may have changed
   if (connected) {
     try {
       contents = await listCharacterFolders();

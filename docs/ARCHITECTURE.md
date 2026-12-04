@@ -92,8 +92,11 @@ DELETE /api/sync/character/:folder
 #### Device (`routes/device.js`)
 
 ```
-GET /api/faba/status
+GET /api/faba/status[?refresh=1]
   Response: { connected: boolean, mountPoint, contents: [...] }
+  The folder list is read once and reused until this app changes a folder, the box
+  is unplugged, or ?refresh=1 (the Refresh button) asks for a new read: reading
+  about 900 folders on a slow box can take minutes.
 
 GET /api/faba/tracks/:folder/:number
   A track on the box, decrypted back to MP3, for playback in the device list.

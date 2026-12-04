@@ -180,17 +180,39 @@ describe('device folders', () => {
     await expect(listCharacterFolders()).resolves.toEqual([]);
   });
 
-  it('scans again after a minute', async () => {
+  it('keeps the result however old it is: a slow box would never stop being read', async () => {
     await listCharacterFolders();
     writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x');
     const now = Date.now();
-    jest.spyOn(Date, 'now').mockReturnValue(now + 61 * 1000);
+    jest.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000);
 
     try {
-      await expect(listCharacterFolders()).resolves.toContainEqual({ folder: 'K0002', trackCount: 1 });
+      await expect(listCharacterFolders()).resolves.toEqual([{ folder: 'K0001', trackCount: 2 }]);
     } finally {
       Date.now.mockRestore();
     }
+  });
+
+  describe('GET /api/faba/status', () => {
+    const status = (query = '') => request(app).get(`/api/faba/status${query}`).set('Host', 'localhost:3333');
+
+    it('reads the box again on Refresh', async () => {
+      await status();
+      writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x'); // changed outside this app
+
+      expect((await status()).body.contents).toEqual([{ folder: 'K0001', trackCount: 2 }]);
+      expect((await status('?refresh=1')).body.contents).toContainEqual({ folder: 'K0002', trackCount: 1 });
+    });
+
+    it('reads the box again when it is plugged back in', async () => {
+      await status();
+      process.env.FABA_MOUNT = join(tmpdir(), 'openfaba-no-such-mount'); // unplugged
+      expect((await status()).body.connected).toBe(false);
+      writeFileSync(join(mount, 'K0002', 'CP01.MKI'), 'x'); // changed in another computer
+      process.env.FABA_MOUNT = mount; // plugged back in
+
+      expect((await status()).body.contents).toContainEqual({ folder: 'K0002', trackCount: 1 });
+    });
   });
 
   it('prepareCharacterFolder removes old tracks and keeps other files', () => {
