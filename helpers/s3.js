@@ -1,11 +1,16 @@
-// Downloads from the myFaba S3 bucket: the only place track files are fetched from.
+// Track downloads, only from the places myFaba serves its track files from.
 import { createWriteStream, rmSync } from 'fs';
 import https from 'https';
 import { pipeline } from 'stream/promises';
 
-// Track files come from the myFaba S3 bucket, e.g. myfaba.s3.eu-west-3.amazonaws.com.
-// Refusing other hosts stops a request from making the server fetch arbitrary URLs.
-const ALLOWED_DOWNLOAD_HOST = /^myfaba\.s3[.-]([a-z0-9-]+\.)?amazonaws\.com$/;
+// Track files come from the myFaba S3 bucket (e.g. myfaba.s3.eu-west-3.amazonaws.com) or,
+// since late 2026, from myFaba's download function on AWS Lambda. Refusing other hosts
+// stops a request from making the server fetch arbitrary URLs. The Lambda host is pinned
+// exactly: anyone can create a Lambda URL. If myFaba moves it, sync fails with
+// "Audio URL host not allowed: <host>" and the new host goes here.
+const ALLOWED_S3_HOST = /^myfaba\.s3[.-]([a-z0-9-]+\.)?amazonaws\.com$/;
+const ALLOWED_LAMBDA_HOST = '35pxktpdzecy4ctqdoroxknmsm0nvenh.lambda-url.eu-west-3.on.aws';
+const isAllowedHost = (host) => ALLOWED_S3_HOST.test(host) || host === ALLOWED_LAMBDA_HOST;
 
 export function checkDownloadUrl(url) {
   let parsed;
@@ -14,7 +19,7 @@ export function checkDownloadUrl(url) {
   } catch {
     throw new Error('Invalid audio URL');
   }
-  if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOST.test(parsed.hostname)) {
+  if (parsed.protocol !== 'https:' || !isAllowedHost(parsed.hostname)) {
     throw new Error(`Audio URL host not allowed: ${parsed.hostname}`);
   }
 }

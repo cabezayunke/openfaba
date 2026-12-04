@@ -45,6 +45,7 @@ describe('checkDownloadUrl', () => {
     'https://myfaba.s3.amazonaws.com/a.MKI',
     'https://myfaba.s3.eu-west-3.amazonaws.com/a.MKI?x=1',
     'https://myfaba.s3-eu-west-3.amazonaws.com/a.MKI',
+    'https://35pxktpdzecy4ctqdoroxknmsm0nvenh.lambda-url.eu-west-3.on.aws/?token=abc',
   ])('allows %s', (url) => {
     expect(() => checkDownloadUrl(url)).not.toThrow();
   });
@@ -58,6 +59,8 @@ describe('checkDownloadUrl', () => {
     ['cloud metadata', 'http://169.254.169.254/latest/meta-data/'],
     ['localhost', 'https://localhost:3333/api/auth/status'],
     ['a file URL', 'file:///etc/passwd'],
+    ['another Lambda URL', 'https://someoneelse.lambda-url.eu-west-3.on.aws/?token=abc'],
+    ['the Lambda host over http', 'http://35pxktpdzecy4ctqdoroxknmsm0nvenh.lambda-url.eu-west-3.on.aws/'],
     ['userinfo trick', 'https://myfaba.s3.amazonaws.com@evil.example/a.MKI'],
   ])('rejects %s', (_, url) => {
     expect(() => checkDownloadUrl(url)).toThrow(/not allowed/);

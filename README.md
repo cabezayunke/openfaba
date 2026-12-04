@@ -42,7 +42,7 @@ openfaba/
 │   ├── custom.js      # Custom figures: IDs 5000-9998, names saved on the box
 │   ├── disk.js        # Where the device is mounted, eject, track folders
 │   ├── mki.js         # MP3 <-> FABA track format
-│   └── s3.js          # Track downloads from the myFaba S3 bucket
+│   └── s3.js          # Track downloads from myFaba (S3 or its Lambda)
 ├── public/
 │   ├── index.html     # The page
 │   ├── app.js         # The page's script
