@@ -1,8 +1,12 @@
 // /api/content: the user's myFaba content, fetched from the myFaba API.
 import express from 'express';
-import { myFabaApi } from '../helpers/auth.js';
+import { isLoggedIn, myFabaApi } from '../helpers/auth.js';
 
 const router = express.Router();
+
+// 401 once the session is gone (logged out, or Cognito refused the refresh), so the
+// page can show the login form again; any other failure is a 500.
+const errorStatus = () => (isLoggedIn() ? 500 : 401);
 
 // Get user's characters/content
 router.get('/characters', async (_req, res) => {
@@ -10,17 +14,17 @@ router.get('/characters', async (_req, res) => {
     const data = await myFabaApi('/user/characters');
     res.json(data);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(errorStatus()).json({ error: e.message });
   }
 });
 
 // Get audio details for a character
 router.get('/audio/:characterId', async (req, res) => {
   try {
-    const data = await myFabaApi(`/user/audio?characterId=${req.params.characterId}`);
+    const data = await myFabaApi(`/user/audio?characterId=${encodeURIComponent(req.params.characterId)}`);
     res.json(data);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(errorStatus()).json({ error: e.message });
   }
 });
 
@@ -47,7 +51,7 @@ router.post('/register', async (req, res) => {
       });
     }
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    res.status(errorStatus()).json({ success: false, error: e.message });
   }
 });
 

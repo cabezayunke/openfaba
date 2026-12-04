@@ -62,7 +62,7 @@ describe('request handling after the upgrade', () => {
   it('matches route parameters (path-to-regexp)', async () => {
     const res = await api('get', '/api/content/audio/42');
 
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'Not authenticated' });
   });
 
