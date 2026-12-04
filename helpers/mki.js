@@ -54,13 +54,23 @@ function titleTag(title) {
   return Buffer.concat([header, frameHeader, text]);
 }
 
-// MPEG audio frames start with 11 set bits.
-const isMpegAudio = (audio) => audio.length >= 2 && audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0;
+// Where the audio starts: the first MPEG frame header (11 set bits). Some encoders
+// leave padding or junk between the tags and the first frame; a file with no frame
+// in its first 64 KB is not an MP3.
+const JUNK_LIMIT = 64 * 1024;
+function firstFrame(data) {
+  for (let i = 0; i + 1 < Math.min(data.length, JUNK_LIMIT); i++) {
+    if (data[i] === 0xff && (data[i + 1] & 0xe0) === 0xe0) return i;
+  }
+  return -1;
+}
 
 // An MP3 file as a FABA track: tags replaced by the expected title, then scrambled.
 export function toFabaTrack(mp3, figureId, trackNumber) {
-  const audio = stripTags(mp3);
-  if (!isMpegAudio(audio)) throw new Error('Not an MP3 file');
+  const withoutTags = stripTags(mp3);
+  const start = firstFrame(withoutTags);
+  if (start < 0) throw new Error('Not an MP3 file');
+  const audio = withoutTags.subarray(start);
   return encrypt(Buffer.concat([titleTag(trackTitle(figureId, trackNumber)), audio]));
 }
 

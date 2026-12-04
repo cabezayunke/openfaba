@@ -65,8 +65,16 @@ describe('toFabaTrack', () => {
     expect(track.subarray(10, 10 + official.length / 2).toString('hex')).toBe(official);
   });
 
+  it('skips padding between the tags and the first audio frame', () => {
+    const track = decrypt(toFabaTrack(Buffer.concat([id3v2('TIT2 my song'), Buffer.alloc(300), AUDIO]), '5000', 1));
+
+    expect(track.subarray(track.length - AUDIO.length)).toEqual(AUDIO);
+    expect(track.length).toBe(decrypt(toFabaTrack(AUDIO, '5000', 1)).length);
+  });
+
   it.each([
     ['a text file', Buffer.from('hello, this is not audio')],
+    ['64 KB of zeros before any frame', Buffer.concat([Buffer.alloc(64 * 1024), AUDIO])],
     ['an empty file', Buffer.alloc(0)],
     ['a tag with no audio', id3v2('TIT2 only a tag')],
   ])('refuses %s', (_, data) => {
