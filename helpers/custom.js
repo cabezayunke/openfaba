@@ -73,6 +73,17 @@ export const addFigure = (name, isTaken) =>
     throw new Error('No free figure ID left');
   });
 
+// Saves a figure from a backup under its old ID, so its NFC tag still plays it.
+// False when that ID is already used here or `isTaken(id)` (a folder on the box).
+export const restoreFigure = (id, name, isTaken) =>
+  oneAtATime(async () => {
+    const figures = await load();
+    if (figures[id] || isTaken(id)) return false;
+    figures[id] = { name };
+    await save(figures);
+    return true;
+  });
+
 export const renameFigure = (id, name) =>
   oneAtATime(async () => {
     const figures = await load();

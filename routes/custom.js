@@ -1,6 +1,15 @@
 // /api/custom: custom figures, made from your own MP3 files.
 import express from 'express';
-import { addFigure, getFigure, isCustomId, listFigures, nfcText, removeFigure, renameFigure } from '../helpers/custom.js';
+import {
+  addFigure,
+  getFigure,
+  isCustomId,
+  listFigures,
+  nfcText,
+  removeFigure,
+  renameFigure,
+  restoreFigure,
+} from '../helpers/custom.js';
 import {
   characterFolderExists,
   countTracks,
@@ -11,7 +20,8 @@ import {
   removeCharacterFolder,
   writeTrack,
 } from '../helpers/disk.js';
-import { decrypt, toFabaTrack } from '../helpers/mki.js';
+import { decrypt, stripTags, toFabaTrack } from '../helpers/mki.js';
+import { fileNameOf, unzip, zip } from '../helpers/zip.js';
 
 const router = express.Router();
 
@@ -21,6 +31,19 @@ const folderOf = (id) => `K${id}`;
 const cleanName = (name) => (typeof name === 'string' ? name.trim() : '');
 const isValidName = (name) => name.length > 0 && name.length <= MAX_NAME_LENGTH;
 const NAME_ERROR = { error: `Name must be 1-${MAX_NAME_LENGTH} characters` };
+
+const BACKUP_NAMES_FILE = 'openfaba-custom.json';
+
+// The figure's tracks, decrypted back to MP3 without the box's title tag (K5000CP01), in order.
+async function readMp3s(id) {
+  const tracks = [];
+  const count = await countTracks(folderOf(id));
+  for (let n = 1; n <= count; n++) {
+    const track = await readTrack(folderOf(id), n);
+    if (track) tracks.push(stripTags(decrypt(track)));
+  }
+  return tracks;
+}
 
 const toResponse = async ({ id, name }) => ({
   id,
@@ -66,6 +89,93 @@ router.get(
     // The names are on the box: nothing to list without it.
     if (!isDeviceConnected()) return res.json({ connected: false, figures: [] });
     res.json({ connected: true, figures: await Promise.all((await listFigures()).map(toResponse)) });
+  }),
+);
+
+// Every custom figure in one zip: the names file and each figure's MP3s
+// (K5000/01.mp3…). Restore puts them back under the same IDs, so their NFC tags still work.
+router.get(
+  '/backup',
+  requireDevice,
+  handle(async (_req, res) => {
+    const figures = await listFigures();
+    const files = [
+      {
+        name: BACKUP_NAMES_FILE,
+        data: Buffer.from(`${JSON.stringify({ figures: Object.fromEntries(figures.map(({ id, name }) => [id, { name }])) }, null, 2)}\n`),
+      },
+    ];
+    for (const { id } of figures) {
+      for (const [i, mp3] of (await readMp3s(id)).entries()) {
+        files.push({ name: `${folderOf(id)}/${String(i + 1).padStart(2, '0')}.mp3`, data: mp3 });
+      }
+    }
+    res.attachment('openfaba-custom-figures.zip').type('application/zip').send(zip(files));
+  }),
+);
+
+// Puts the figures of a backup back on the box. A figure whose ID is already used
+// here is skipped, never overwritten.
+// ponytail: the whole zip is held in memory; stream it if backups outgrow the limit.
+router.post(
+  '/restore',
+  requireDevice,
+  express.raw({ type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'], limit: '1gb' }),
+  handle(async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: 'Send the backup zip file' });
+    let files;
+    let figures;
+    try {
+      files = unzip(req.body);
+      const names = files.find((f) => f.name === BACKUP_NAMES_FILE);
+      if (!names) throw new Error(`No ${BACKUP_NAMES_FILE} in it: not an OpenFaba backup`);
+      figures = JSON.parse(names.data.toString('utf8')).figures ?? {};
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+
+    const restored = [];
+    const skipped = [];
+    for (const [id, figure] of Object.entries(figures)) {
+      const name = cleanName(figure?.name);
+      const pattern = new RegExp(`^${folderOf(id)}/(\\d+)\\.mp3$`, 'i');
+      const tracks = files
+        .map((f) => ({ ...f, number: Number(f.name.match(pattern)?.[1]) }))
+        .filter((f) => f.number)
+        .sort((a, b) => a.number - b.number);
+      if (!isCustomId(id) || !isValidName(name) || tracks.length > 99) {
+        skipped.push({ id, name, reason: 'Not a valid custom figure' });
+        continue;
+      }
+      let fabaTracks;
+      try {
+        fabaTracks = tracks.map((track, i) => toFabaTrack(track.data, id, i + 1));
+      } catch (e) {
+        skipped.push({ id, name, reason: e.message });
+        continue;
+      }
+      if (!(await restoreFigure(id, name, (taken) => characterFolderExists(folderOf(taken))))) {
+        skipped.push({ id, name, reason: 'This ID is already used on the box' });
+        continue;
+      }
+      prepareCharacterFolder(folderOf(id));
+      for (const [i, track] of fabaTracks.entries()) await writeTrack(folderOf(id), i + 1, track);
+      restored.push({ id, name, trackCount: tracks.length });
+    }
+    res.json({ restored, skipped });
+  }),
+);
+
+// One figure's tracks as MP3s in a zip.
+router.get(
+  '/:id/download',
+  handle(async (req, res) => {
+    const name = fileNameOf(req.figure.name);
+    const files = (await readMp3s(req.params.id)).map((data, i) => ({
+      name: `${name} - ${String(i + 1).padStart(2, '0')}.mp3`,
+      data,
+    }));
+    res.attachment(`${name}.zip`).type('application/zip').send(zip(files));
   }),
 );
 

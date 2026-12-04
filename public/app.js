@@ -228,6 +228,7 @@ async function loadContent() {
               ${syncLabel}
             </button>
             ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Delete</button>` : ''}
+          ${trackCount > 0 ? `<button class="btn-secondary" onclick="downloadZip(${jsArg(`/api/content/${normalizedDir}/download`)}, ${jsArg(title)})">Download MP3</button>` : ''}
           </div>
         </div>
       `;
@@ -817,10 +818,67 @@ async function loadCustomFigures() {
           <button class="btn-sync" onclick="pickCustomTracks(${idArg})">Add tracks</button>
           <button class="btn-secondary" onclick="renameCustomFigure(${idArg})">Rename</button>
           <button class="btn-danger" onclick="deleteCustomFigure(${idArg})">Delete</button>
+          ${f.trackCount > 0 ? `<button class="btn-secondary" onclick="downloadZip(${jsArg(`/api/custom/${f.id}/download`)}, ${jsArg(f.name)})">Download MP3</button>` : ''}
         </div>
       </div>
     `;
   }).join('');
+}
+
+// Downloads a zip the server builds. Fetched first, so an error shows a message
+// instead of downloading the error.
+async function downloadZip(url, title) {
+  showProgress('download', `Preparing "${title}"`, '', 'Collecting the tracks…');
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const utf8Name = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const name = utf8Name ? decodeURIComponent(utf8Name) : (disposition.match(/filename="([^"]+)"/)?.[1] ?? 'download.zip');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    hideProgress();
+  } catch (e) {
+    hideProgress();
+    alert('Download failed: ' + e.message);
+  }
+}
+
+function backUpCustomFigures() {
+  if (!fabaConnected) return alert('Connect the FABA first!');
+  return downloadZip('/api/custom/backup', 'Custom figures backup');
+}
+
+function pickBackupToRestore() {
+  if (!fabaConnected) return alert('Connect the FABA first!');
+  document.getElementById('custom-restore-file').click();
+}
+
+async function restoreCustomFigures(event) {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  showProgress('write', 'Restoring custom figures', '', file.name);
+  try {
+    const res = await fetch('/api/custom/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    hideProgress();
+    const lines = data.restored.map(f => `Restored ${f.name} (K${f.id}, ${f.trackCount} tracks)`);
+    lines.push(...data.skipped.map(f => `Skipped ${f.name || f.id}: ${f.reason}`));
+    alert(lines.join('\n') || 'The backup has no figures.');
+  } catch (e) {
+    hideProgress();
+    alert('Restore failed: ' + e.message);
+  }
+  await loadCustomFigures();
+  checkFabaStatus();
 }
 
 async function copyNfcText(text) {
