@@ -15,6 +15,7 @@ const API = {
   '/api/auth/status': { authenticated: true },
   '/api/content/characters': { data: [{ id: EVIL_ID, characterDir: 'K0128', title: EVIL_TITLE, characterImage: EVIL_IMAGE }] },
   '/api/content/audio/0': { data: [{ characterDir: 'K0128', chapters: [{ audioUrl: 'https://myfaba.s3.amazonaws.com/a', title: 't' }] }] },
+  '/api/custom': { connected: true, figures: [{ id: '5000', name: EVIL_TITLE, folder: 'K5000', nfcText: '02190530500000', trackCount: 1 }] },
 };
 
 let dom;
@@ -44,7 +45,9 @@ beforeEach(async () => {
   });
 
   const { document } = dom.window;
-  await waitFor(() => document.querySelector('.content-item') && document.querySelector('.faba-folder'));
+  await waitFor(
+    () => document.querySelector('#content-grid .content-item') && document.querySelector('.faba-folder') && document.querySelector('#custom-grid .content-item'),
+  );
 });
 
 afterEach(() => dom.window.close()); // also stops the page's 5-second status poll
@@ -92,6 +95,33 @@ describe('device folder list', () => {
     window.document.querySelector('.faba-folder-delete').click();
 
     expect(calls).toEqual([[EVIL_FOLDER]]);
+    expect(window.pwned).toBeUndefined();
+  });
+});
+
+describe('custom figures', () => {
+  it('shows the name as text and creates no element from it', () => {
+    const { document } = dom.window;
+
+    expect(document.querySelector('#custom-grid h3').textContent).toBe(EVIL_TITLE);
+    expect(document.querySelectorAll('[onerror]')).toHaveLength(0);
+  });
+
+  it('passes the figure ID unchanged to the handlers and runs nothing else', () => {
+    const { window } = dom;
+    const calls = [];
+    for (const name of ['pickCustomTracks', 'renameCustomFigure', 'deleteCustomFigure', 'togglePlay']) {
+      window[name] = (...args) => calls.push([name, ...args]);
+    }
+
+    for (const button of window.document.querySelectorAll('#custom-grid .actions button, #custom-grid .btn-play')) button.click();
+
+    expect(calls).toEqual([
+      ['togglePlay', 'K5000'],
+      ['pickCustomTracks', '5000'],
+      ['renameCustomFigure', '5000'],
+      ['deleteCustomFigure', '5000'],
+    ]);
     expect(window.pwned).toBeUndefined();
   });
 });

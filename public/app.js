@@ -2,6 +2,8 @@ let fabaConnected = false;
 let fabaContents = [];
 let characterMap = {}; // folder -> { title, image }
 let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
+let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
+let customTracks = {}; // folder -> [{ audioUrl, title }], played back by the server
 let currentPlayer = null; // { audio, folder, trackIndex }
 
 // Check Faba status on load
@@ -23,6 +25,7 @@ async function checkFabaStatus() {
       document.getElementById('faba-connected').classList.remove('hidden');
 
       renderFabaFolders();
+      if (customFigures.some(f => f.trackCount === null)) loadCustomFigures(); // just plugged in
     } else {
       dot.className = 'status-dot disconnected';
       text.textContent = 'FABA not connected';
@@ -372,7 +375,7 @@ function showProgress(step, title, stepText, detail) {
 
 function updateProgress(step, message, detail, progress, total) {
   document.getElementById('progress-title').textContent = message;
-  document.getElementById('progress-step').textContent = total > 0 ? `${progress} di ${total}` : '';
+  document.getElementById('progress-step').textContent = total > 0 ? `${progress} of ${total}` : '';
   document.getElementById('progress-detail').textContent = detail;
 
   if (total > 0) {
@@ -408,8 +411,11 @@ function hideProgress() {
 }
 
 // Audio player
+// Purchased tracks stream from myFaba; custom ones are decrypted by the server.
+const tracksOf = (folder) => audioMap[folder] || customTracks[folder];
+
 function togglePlay(folder) {
-  const tracks = audioMap[folder];
+  const tracks = tracksOf(folder);
   if (!tracks || tracks.length === 0) return;
 
   // If already playing this folder, pause/resume
@@ -432,7 +438,7 @@ function togglePlay(folder) {
 }
 
 function playTrack(folder, index) {
-  const tracks = audioMap[folder];
+  const tracks = tracksOf(folder);
   if (!tracks || index < 0 || index >= tracks.length) return;
 
   stopPlayer();
@@ -466,7 +472,7 @@ function prevTrack(folder) {
 }
 
 function nextTrack(folder) {
-  const tracks = audioMap[folder];
+  const tracks = tracksOf(folder);
   if (!tracks) return;
   if (currentPlayer && currentPlayer.folder === folder) {
     const next = currentPlayer.trackIndex + 1;
@@ -497,7 +503,7 @@ function updatePlayButton(folder, playing) {
 function updateTrackLabel(folder, index) {
   const label = document.getElementById(`player-track-${folder}`);
   if (!label) return;
-  const tracks = audioMap[folder];
+  const tracks = tracksOf(folder);
   const track = tracks[index];
   const name = track.title || `Track ${index + 1}`;
   label.textContent = `${name} (${index + 1}/${tracks.length})`;
@@ -520,7 +526,7 @@ function renderFabaFolders() {
   });
 
   foldersDiv.innerHTML = sortedContents.map(f => {
-    const char = characterMap[f.folder];
+    const char = characterMap[f.folder] || customNames()[f.folder];
     const name = char ? char.title : f.folder;
     const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
     return `
@@ -640,6 +646,7 @@ function showQrResult(success, message) {
 // Initialize
 checkFabaStatus();
 checkAuthStatus();
+loadCustomFigures();
 
 // Check the Faba status again 5 seconds after each check finishes, so a slow
 // answer never makes checks pile up on the server.
@@ -648,3 +655,166 @@ async function pollFabaStatus() {
   setTimeout(pollFabaStatus, 5000);
 }
 setTimeout(pollFabaStatus, 5000);
+
+// Custom figures
+const customNames = () => Object.fromEntries(customFigures.map(f => [f.folder, { title: f.name }]));
+const byFileName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+let addTracksTo = null; // the figure the hidden file picker adds tracks to
+
+async function loadCustomFigures() {
+  const grid = document.getElementById('custom-grid');
+  try {
+    const res = await fetch('/api/custom');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    customFigures = data.figures || [];
+  } catch (e) {
+    grid.textContent = 'Error loading custom figures: ' + e.message;
+    return;
+  }
+
+  customTracks = {};
+  for (const f of customFigures) {
+    customTracks[f.folder] = Array.from({ length: f.trackCount || 0 }, (_, i) => ({
+      audioUrl: `/api/custom/${f.id}/tracks/${i + 1}`,
+      title: `${f.name} ${i + 1}`
+    }));
+  }
+  renderFabaFolders();
+
+  if (customFigures.length === 0) {
+    grid.innerHTML = '<p class="custom-help">No custom figures yet.</p>';
+    return;
+  }
+
+  grid.innerHTML = customFigures.map(f => {
+    const folderHtml = escapeHtml(f.folder);
+    const folderArg = jsArg(f.folder);
+    const idArg = jsArg(f.id);
+    const tracks = f.trackCount === null ? 'connect the FABA to see its tracks' : `${f.trackCount} tracks`;
+    return `
+      <div class="content-item">
+        <h3>${escapeHtml(f.name)}</h3>
+        <div class="meta">${folderHtml} &middot; ${escapeHtml(tracks)}</div>
+        <div class="nfc-text">
+          NFC tag: <code>${escapeHtml(f.nfcText)}</code>
+          <button type="button" class="btn-secondary btn-small" onclick="copyNfcText(${jsArg(f.nfcText)})">Copy</button>
+        </div>
+        ${f.trackCount > 0 ? `<div class="mini-player" id="player-${folderHtml}">
+          <button class="btn-play" onclick="togglePlay(${folderArg})">&#9654;</button>
+          <span class="player-track-name" id="player-track-${folderHtml}">Track 1/${f.trackCount}</span>
+          <button class="btn-player-nav" onclick="prevTrack(${folderArg})">&lsaquo;</button>
+          <button class="btn-player-nav" onclick="nextTrack(${folderArg})">&rsaquo;</button>
+        </div>` : ''}
+        <div class="actions">
+          <button class="btn-sync" onclick="pickCustomTracks(${idArg})">Add tracks</button>
+          <button class="btn-secondary" onclick="renameCustomFigure(${idArg})">Rename</button>
+          <button class="btn-danger" onclick="deleteCustomFigure(${idArg})">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function copyNfcText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    prompt('Copy the NFC tag text:', text);
+  }
+}
+
+// Sends a JSON request and returns the parsed answer, or throws the server's error.
+async function customRequest(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// Uploads the files as tracks firstNumber, firstNumber + 1..., in file name order.
+async function uploadCustomTracks(figure, files, firstNumber) {
+  const sorted = [...files].sort(byFileName);
+  if (firstNumber + sorted.length - 1 > 99) {
+    throw new Error(`A figure holds at most 99 tracks; "${figure.name}" has ${firstNumber - 1}.`);
+  }
+  showProgress('write', `Writing "${figure.name}" to FABA`, '', '');
+  for (let i = 0; i < sorted.length; i++) {
+    const number = firstNumber + i;
+    updateProgress('write', `Writing "${figure.name}" to FABA`, `Track ${number}: ${sorted[i].name}`, i, sorted.length);
+    const res = await fetch(`/api/custom/${figure.id}/tracks/${number}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'audio/mpeg' },
+      body: sorted[i]
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(`${sorted[i].name}: ${data.error || `HTTP ${res.status}`}`);
+    }
+  }
+  updateProgress('complete', 'Done!', `${sorted.length} tracks written to "${figure.name}"`, sorted.length, sorted.length);
+}
+
+// Runs a change to the box, then shows the new state.
+async function changeCustomFigures(change) {
+  if (!fabaConnected) {
+    alert('Connect the FABA first!');
+    return;
+  }
+  try {
+    await change();
+    setTimeout(hideProgress, 800);
+  } catch (e) {
+    hideProgress();
+    alert('Error: ' + e.message);
+  }
+  await loadCustomFigures();
+  checkFabaStatus();
+}
+
+function createCustomFigure(event) {
+  event.preventDefault();
+  const nameInput = document.getElementById('custom-name');
+  const filesInput = document.getElementById('custom-files');
+  return changeCustomFigures(async () => {
+    const figure = await customRequest('POST', '/api/custom', { name: nameInput.value });
+    await uploadCustomTracks(figure, filesInput.files, 1);
+    nameInput.value = '';
+    filesInput.value = '';
+  });
+}
+
+function pickCustomTracks(id) {
+  addTracksTo = customFigures.find(f => f.id === id);
+  document.getElementById('custom-add-files').click();
+}
+
+function addCustomTracks(event) {
+  const figure = addTracksTo;
+  const files = [...event.target.files];
+  event.target.value = '';
+  if (!figure || files.length === 0) return;
+  return changeCustomFigures(() => uploadCustomTracks(figure, files, (figure.trackCount || 0) + 1));
+}
+
+async function renameCustomFigure(id) {
+  const figure = customFigures.find(f => f.id === id);
+  const name = prompt('New name:', figure.name);
+  if (!name || name === figure.name) return;
+  try {
+    await customRequest('PATCH', `/api/custom/${id}`, { name });
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+  await loadCustomFigures();
+}
+
+function deleteCustomFigure(id) {
+  const figure = customFigures.find(f => f.id === id);
+  if (!confirm(`Delete "${figure.name}" and its tracks from the FABA?`)) return;
+  return changeCustomFigures(() => customRequest('DELETE', `/api/custom/${id}`));
+}
