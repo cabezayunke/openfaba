@@ -2,8 +2,8 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
-import https from 'https';
+import { existsSync, mkdirSync, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
+import { downloadFile } from './helpers/s3.js';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -119,35 +119,6 @@ async function fabaApiCall(endpoint, method = 'GET', body = null) {
   }
 
   return response.json();
-}
-
-// Download file with progress
-function downloadFile(url, destPath) {
-  return new Promise((resolve, reject) => {
-    const file = createWriteStream(destPath);
-
-    https.get(url, (response) => {
-      let downloadedSize = 0;
-
-      response.on('data', (chunk) => {
-        downloadedSize += chunk.length;
-      });
-
-      response.pipe(file);
-
-      file.on('finish', () => {
-        file.close();
-        resolve({ size: downloadedSize });
-      });
-
-      file.on('error', (err) => {
-        unlinkSync(destPath);
-        reject(err);
-      });
-    }).on('error', (err) => {
-      reject(err);
-    });
-  });
 }
 
 // API Routes

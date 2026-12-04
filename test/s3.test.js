@@ -1,0 +1,113 @@
+import { jest } from '@jest/globals';
+import { EventEmitter } from 'events';
+import { existsSync, mkdtempSync, readFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { Readable } from 'stream';
+
+// Replace https.get with a fake, so no test touches the network.
+// Each test sets `nextResponse` to what the fake server should answer.
+let nextResponse;
+const get = jest.fn((_url, onResponse) => {
+  const request = new EventEmitter();
+  process.nextTick(() => {
+    if (nextResponse.error) return request.emit('error', nextResponse.error);
+    const response = Readable.from([Buffer.from(nextResponse.body ?? '')]);
+    response.statusCode = nextResponse.status;
+    response.headers = {};
+    onResponse(response);
+  });
+  return request;
+});
+jest.unstable_mockModule('https', () => ({ default: { get } }));
+
+const { checkDownloadUrl, downloadFile } = await import('../helpers/s3.js');
+
+const S3 = 'https://myfaba.s3.eu-west-3.amazonaws.com/tracks/CP01.MKI?X-Amz-Signature=abc';
+let dir;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'openfaba-download-'));
+  get.mockClear();
+});
+
+describe('checkDownloadUrl', () => {
+  it.each([
+    'https://myfaba.s3.amazonaws.com/a.MKI',
+    'https://myfaba.s3.eu-west-3.amazonaws.com/a.MKI?x=1',
+    'https://myfaba.s3-eu-west-3.amazonaws.com/a.MKI',
+  ])('allows %s', (url) => {
+    expect(() => checkDownloadUrl(url)).not.toThrow();
+  });
+
+  it.each([
+    ['plain http', 'http://myfaba.s3.amazonaws.com/a.MKI'],
+    ['another host', 'https://evil.example/a.MKI'],
+    ['a lookalike suffix', 'https://myfaba.s3.amazonaws.com.evil.example/a.MKI'],
+    ['a lookalike prefix', 'https://evilmyfaba.s3.amazonaws.com/a.MKI'],
+    ['another bucket', 'https://other.s3.amazonaws.com/a.MKI'],
+    ['cloud metadata', 'http://169.254.169.254/latest/meta-data/'],
+    ['localhost', 'https://localhost:3333/api/auth/status'],
+    ['a file URL', 'file:///etc/passwd'],
+    ['userinfo trick', 'https://myfaba.s3.amazonaws.com@evil.example/a.MKI'],
+  ])('rejects %s', (_, url) => {
+    expect(() => checkDownloadUrl(url)).toThrow(/not allowed/);
+  });
+
+  it.each([['not a url'], [''], [undefined], [null]])('rejects unparseable input %p', (url) => {
+    expect(() => checkDownloadUrl(url)).toThrow('Invalid audio URL');
+  });
+});
+
+describe('downloadFile', () => {
+  it('saves the body of a 200 response', async () => {
+    nextResponse = { status: 200, body: 'mki-bytes' };
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile(S3, dest)).resolves.toEqual({ size: 9 });
+    expect(readFileSync(dest, 'utf8')).toBe('mki-bytes');
+  });
+
+  it('never requests a URL that is not allowed', async () => {
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile('https://evil.example/a.MKI', dest)).rejects.toThrow(/not allowed/);
+    expect(get).not.toHaveBeenCalled();
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it.each([403, 404, 500, 302])('rejects HTTP %i and writes no file', async (status) => {
+    nextResponse = { status, body: '<Error>AccessDenied</Error>' };
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile(S3, dest)).rejects.toThrow(`HTTP ${status}`);
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('rejects on a network error and writes no file', async () => {
+    nextResponse = { error: new Error('ECONNRESET') };
+    const dest = join(dir, 'CP01.MKI');
+
+    await expect(downloadFile(S3, dest)).rejects.toThrow('ECONNRESET');
+    expect(existsSync(dest)).toBe(false);
+  });
+});
+
+describe('the sync endpoint', () => {
+  it('downloads through the checked helper: a disallowed URL fails and writes nothing', async () => {
+    process.env.FABA_MOUNT = mkdtempSync(join(tmpdir(), 'openfaba-mount-'));
+    const { default: request } = await import('supertest');
+    const { app } = await import('../server.js');
+
+    const res = await request(app)
+      .post('/api/sync/character')
+      .set('Host', 'localhost:3333')
+      .send({ characterDir: 'K0128', tracks: [{ audioUrl: 'https://evil.example/a.MKI' }] });
+
+    expect(res.body.results).toEqual([
+      { filename: 'CP01.MKI', success: false, error: 'Audio URL host not allowed: evil.example' },
+    ]);
+    expect(get).not.toHaveBeenCalled();
+    expect(existsSync(join(process.env.FABA_MOUNT, 'K0128', 'CP01.MKI'))).toBe(false);
+  });
+});
