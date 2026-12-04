@@ -2,7 +2,7 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
 import { readdir } from 'fs/promises';
 import https from 'https';
 import { homedir } from 'os';
@@ -430,12 +430,21 @@ app.post('/api/faba/eject', (req, res) => {
   });
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`
+export { app };
+
+export function startServer(port = PORT) {
+  return app.listen(port, HOST, () => {
+    console.log(`
   ╔═══════════════════════════════════════╗
   ║         FABA Sync - Web App           ║
   ╠═══════════════════════════════════════╣
-  ║  Open: http://localhost:${PORT}          ║
+  ║  Open: http://localhost:${port}          ║
   ╚═══════════════════════════════════════╝
   `);
-});
+  });
+}
+
+// Start only when run directly (`node server.js`), so tests can import the app.
+if (process.argv[1] && realpathSync(process.argv[1]) === __filename) {
+  startServer();
+}
