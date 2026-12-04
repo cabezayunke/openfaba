@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { mkdtempSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import request from 'supertest';
@@ -8,7 +8,16 @@ import request from 'supertest';
 const execFile = jest.fn();
 jest.unstable_mockModule('child_process', () => ({ execFile }));
 
-const { deviceMountPoint, ejectDevice, isDeviceConnected } = await import('../helpers/disk.js');
+const {
+  clearCharacterFolder,
+  deviceMountPoint,
+  ejectDevice,
+  isCharacterDir,
+  isDeviceConnected,
+  listCharacterFolders,
+  prepareCharacterFolder,
+  trackFileName,
+} = await import('../helpers/disk.js');
 const { app } = await import('../server.js');
 
 const realPlatform = process.platform;
@@ -110,4 +119,68 @@ describe('POST /api/faba/eject', () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: 'Eject is not supported on linux yet' });
   });
+});
+
+describe('device folders', () => {
+  // A fake device with: K0001 (2 tracks + a stray file), K0002 (no tracks),
+  // a K-named file, a non-K folder, and a file outside the mount that must survive.
+  let mount;
+  let outside;
+  beforeEach(() => {
+    const root = mkdtempSync(join(tmpdir(), 'openfaba-device-'));
+    mount = join(root, 'MKI01');
+    outside = join(root, 'outside.txt');
+    mkdirSync(join(mount, 'K0001'), { recursive: true });
+    mkdirSync(join(mount, 'K0002'));
+    mkdirSync(join(mount, 'other'));
+    for (const f of ['CP01.MKI', 'CP02.MKI', 'notes.txt']) writeFileSync(join(mount, 'K0001', f), 'x');
+    writeFileSync(join(mount, 'K0002', 'notes.txt'), 'x');
+    writeFileSync(join(mount, 'K9999'), 'not a folder');
+    writeFileSync(outside, 'keep');
+    process.env.FABA_MOUNT = mount;
+  });
+
+  it.each(['K0001', 'K9999'])('isCharacterDir accepts %s', (dir) => {
+    expect(isCharacterDir(dir)).toBe(true);
+  });
+
+  it.each(['K12', 'k0001', 'K0001x', '../K0001', '..', '', null, 123])('isCharacterDir rejects %p', (dir) => {
+    expect(isCharacterDir(dir)).toBe(false);
+  });
+
+  it('names tracks CP01.MKI, CP02.MKI… from their position', () => {
+    expect([0, 1, 9, 10].map(trackFileName)).toEqual(['CP01.MKI', 'CP02.MKI', 'CP10.MKI', 'CP11.MKI']);
+  });
+
+  it('lists only character folders that hold tracks, with their track counts', () => {
+    expect(listCharacterFolders()).toEqual([{ folder: 'K0001', trackCount: 2 }]);
+  });
+
+  it('prepareCharacterFolder removes old tracks and keeps other files', () => {
+    expect(prepareCharacterFolder('K0001')).toEqual({ dir: join(mount, 'K0001'), removed: 2 });
+    expect(readdirSync(join(mount, 'K0001'))).toEqual(['notes.txt']);
+  });
+
+  it('prepareCharacterFolder creates a missing folder', () => {
+    expect(prepareCharacterFolder('K0003')).toEqual({ dir: join(mount, 'K0003'), removed: 0 });
+    expect(existsSync(join(mount, 'K0003'))).toBe(true);
+  });
+
+  it('clearCharacterFolder deletes every file and returns the count', () => {
+    expect(clearCharacterFolder('K0001')).toBe(3);
+    expect(readdirSync(join(mount, 'K0001'))).toEqual([]);
+  });
+
+  it('clearCharacterFolder returns null for a folder that does not exist', () => {
+    expect(clearCharacterFolder('K0003')).toBeNull();
+  });
+
+  it.each([['prepareCharacterFolder', prepareCharacterFolder], ['clearCharacterFolder', clearCharacterFolder]])(
+    '%s refuses a path outside the device',
+    (_, fn) => {
+      expect(() => fn('..')).toThrow('Invalid device folder');
+      expect(readdirSync(join(mount, '..'))).toContain('outside.txt');
+      expect(existsSync(outside)).toBe(true);
+    },
+  );
 });

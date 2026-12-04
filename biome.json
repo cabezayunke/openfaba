@@ -1,8 +1,19 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-	"files": { "includes": ["**", "!package-lock.json"] },
-	"formatter": { "enabled": false },
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": [
+			"**",
+			"!package-lock.json"
+		]
+	},
+	"formatter": {
+		"enabled": false
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -10,12 +21,18 @@
 			"style": "off",
 			"complexity": {
 				"noImportantStyles": "off"
+			},
+			"correctness": {
+				"noUndeclaredVariables": "error"
 			}
 		}
 	},
 	"overrides": [
 		{
-			"includes": ["public/**/*.html"],
+			"includes": [
+				"public/**/*.html",
+				"public/app.js"
+			],
 			"linter": {
 				"rules": {
 					"correctness": {
@@ -24,5 +41,10 @@
 				}
 			}
 		}
-	]
+	],
+	"javascript": {
+		"globals": [
+			"Html5Qrcode"
+		]
+	}
 }

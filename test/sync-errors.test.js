@@ -1,9 +1,9 @@
 import { jest } from '@jest/globals';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { readFileSync } from 'fs';
+import { pageHtml } from './page.js';
 import { TextDecoder, TextEncoder } from 'util';
 
-const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const html = pageHtml();
 
 // Progress events as server.js sends them from POST /api/sync/stream.
 const event = (step, message, detail = '', progress = 0, total = 0) =>

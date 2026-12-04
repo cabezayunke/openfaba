@@ -11,7 +11,8 @@ writeFileSync(credentialsFile, JSON.stringify({ email: 'old@example.com', tokens
 chmodSync(credentialsFile, 0o644);
 
 // Imported after the file exists: server.js loads credentials at startup.
-const { app, saveCredentials } = await import('../server.js');
+const { app } = await import('../server.js');
+const { saveCredentials } = await import('../helpers/auth.js');
 
 // Captured before any test runs: later tests save and delete the file and log out.
 const modeAfterStartup = mode();
