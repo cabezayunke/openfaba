@@ -95,6 +95,9 @@ DELETE /api/sync/character/:folder
 GET /api/faba/status
   Response: { connected: boolean, mountPoint, contents: [...] }
 
+GET /api/faba/tracks/:folder/:number
+  A track on the box, decrypted back to MP3, for playback in the device list.
+
 POST /api/faba/eject
   Response: { success: boolean, message }
 ```

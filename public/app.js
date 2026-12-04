@@ -4,6 +4,7 @@ let characterMap = {}; // folder -> { title, image }
 let audioMap = {}; // folder -> [{ audioUrl, title, ... }]
 let customFigures = []; // [{ id, name, folder, nfcText, trackCount }]
 let customTracks = {}; // folder -> [{ audioUrl, title }], played back by the server
+let deviceTracks = {}; // 'device-' + folder -> [{ audioUrl, title }], read from the box
 let currentPlayer = null; // { audio, folder, trackIndex }
 
 // Check Faba status on load
@@ -412,7 +413,9 @@ function hideProgress() {
 
 // Audio player
 // Purchased tracks stream from myFaba; custom ones are decrypted by the server.
-const tracksOf = (folder) => audioMap[folder] || customTracks[folder];
+// The device list plays what is on the box, under a 'device-' key so its player
+// elements don't clash with the content grid's for the same folder.
+const tracksOf = (folder) => audioMap[folder] || customTracks[folder] || deviceTracks[folder];
 
 function togglePlay(folder) {
   const tracks = tracksOf(folder);
@@ -525,19 +528,39 @@ function renderFabaFolders() {
     return bKnown - aKnown;
   });
 
+  deviceTracks = {};
   foldersDiv.innerHTML = sortedContents.map(f => {
     const char = characterMap[f.folder] || customNames()[f.folder];
     const name = char ? char.title : f.folder;
     const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
+    const key = `device-${f.folder}`;
+    deviceTracks[key] = Array.from({ length: f.trackCount }, (_, i) => ({
+      audioUrl: `/api/faba/tracks/${encodeURIComponent(f.folder)}/${i + 1}`,
+      title: `Track ${i + 1}`
+    }));
+    const keyHtml = escapeHtml(key);
+    const keyArg = jsArg(key);
     return `
       <div class="faba-folder">
         ${img}
         <span class="faba-folder-name">${escapeHtml(name)}</span>
         <span class="track-count">${escapeHtml(f.trackCount)} tracks</span>
+        <div class="mini-player faba-folder-player" id="player-${keyHtml}">
+          <button class="btn-play" onclick="togglePlay(${keyArg})" title="Play from the device">&#9654;</button>
+          <span class="player-track-name" id="player-track-${keyHtml}"></span>
+          <button class="btn-player-nav" onclick="prevTrack(${keyArg})">&lsaquo;</button>
+          <button class="btn-player-nav" onclick="nextTrack(${keyArg})">&rsaquo;</button>
+        </div>
         <button class="faba-folder-delete" onclick="deleteCharacter(${jsArg(f.folder)})" title="Delete from the device">&times;</button>
       </div>
     `;
   }).join('');
+
+  // The list is redrawn on every status check: show the track that is playing again.
+  if (deviceTracks[currentPlayer?.folder]) {
+    updatePlayButton(currentPlayer.folder, !currentPlayer.audio.paused);
+    updateTrackLabel(currentPlayer.folder, currentPlayer.trackIndex);
+  }
 }
 
 // QR Scanner

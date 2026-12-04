@@ -97,6 +97,17 @@ describe('device folder list', () => {
     expect(calls).toEqual([[EVIL_FOLDER]]);
     expect(window.pwned).toBeUndefined();
   });
+
+  it('passes the folder name unchanged to the player and runs nothing else', () => {
+    const { window } = dom;
+    const calls = [];
+    window.togglePlay = (...args) => calls.push(args);
+
+    window.document.querySelector('.faba-folder .btn-play').click();
+
+    expect(calls).toEqual([[`device-${EVIL_FOLDER}`]]);
+    expect(window.pwned).toBeUndefined();
+  });
 });
 
 describe('custom figures', () => {
