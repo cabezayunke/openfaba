@@ -39,6 +39,15 @@ describe('GET /api/faba/tracks/:folder/:number', () => {
     expect((await api(`/api/faba/tracks/${folder}/${number}`)).status).toBe(400);
   });
 
+  it('answers JSON when the box can\'t be read', async () => {
+    mkdirSync(join(mount, 'K0128', 'CP01.MKI')); // a folder where the track should be
+
+    const res = await api('/api/faba/tracks/K0128/1');
+
+    expect(res.status).toBe(500);
+    expect(res.body.error).toMatch(/EISDIR/);
+  });
+
   it('needs the box connected', async () => {
     process.env.FABA_MOUNT = join(mount, 'missing');
 
