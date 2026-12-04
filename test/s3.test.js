@@ -100,11 +100,13 @@ describe('the sync endpoint', () => {
     const { app } = await import('../server.js');
 
     const res = await request(app)
-      .post('/api/sync/character')
+      .post('/api/sync/stream')
       .set('Host', 'localhost:3333')
       .send({ characterDir: 'K0128', tracks: [{ audioUrl: 'https://evil.example/a.MKI' }] });
 
-    expect(res.body.results).toEqual([
+    const events = res.text.trim().split('\n\n').map((e) => JSON.parse(e.replace(/^data: /, '')));
+    const done = events.find((e) => e.step === 'done');
+    expect(JSON.parse(done.detail).results).toEqual([
       { filename: 'CP01.MKI', success: false, error: 'Audio URL host not allowed: evil.example' },
     ]);
     expect(get).not.toHaveBeenCalled();

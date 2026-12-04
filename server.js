@@ -2,9 +2,18 @@ import express from 'express';
 import { CognitoUserPool, CognitoUser, AuthenticationDetails } from 'amazon-cognito-identity-js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { existsSync, mkdirSync, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
+import { existsSync, unlinkSync, readFileSync, writeFileSync, chmodSync, realpathSync } from 'fs';
 import { downloadFile } from './helpers/s3.js';
-import { deviceMountPoint, ejectDevice, isDeviceConnected } from './helpers/disk.js';
+import {
+  clearCharacterFolder,
+  deviceMountPoint,
+  ejectDevice,
+  isCharacterDir,
+  isDeviceConnected,
+  listCharacterFolders,
+  prepareCharacterFolder,
+  trackFileName,
+} from './helpers/disk.js';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -36,12 +45,6 @@ const COGNITO_CONFIG = {
 };
 
 const API_BASE = 'https://cms.myfaba.com/api/v1';
-// null on an OS without a known mount location (see helpers/disk.js).
-const FABA_MOUNT = deviceMountPoint();
-
-// Device folders are always K + 4 digits (e.g. K0128). Anything else, such as
-// "../..", would let a request write or delete files outside the device.
-const isCharacterDir = (dir) => typeof dir === 'string' && /^K\d{4}$/.test(dir);
 // Overridable so tests never touch the real file (see test/setup.js).
 const CREDENTIALS_FILE = process.env.FABA_CREDENTIALS_FILE || join(homedir(), '.faba-credentials.json');
 
@@ -132,23 +135,13 @@ app.get('/api/faba/status', (_req, res) => {
 
   if (connected) {
     try {
-      contents = readdirSync(FABA_MOUNT)
-        .filter(f => f.startsWith('K') && !f.startsWith('.'))
-        .map(folder => {
-          const folderPath = join(FABA_MOUNT, folder);
-          if (!existsSync(folderPath) || !statSync(folderPath).isDirectory()) {
-            return { folder, trackCount: 0 };
-          }
-          const files = readdirSync(folderPath).filter(f => f.endsWith('.MKI'));
-          return { folder, trackCount: files.length };
-        })
-        .filter(f => f.trackCount > 0);
+      contents = listCharacterFolders();
     } catch (e) {
       console.error('Error reading Faba:', e);
     }
   }
 
-  res.json({ connected, mountPoint: FABA_MOUNT, contents });
+  res.json({ connected, mountPoint: deviceMountPoint(), contents });
 });
 
 // Login
@@ -267,28 +260,14 @@ app.post('/api/sync/stream', async (req, res) => {
       return;
     }
 
-    const targetDir = join(FABA_MOUNT, characterDir);
     const totalTracks = tracks.filter(t => t.audioUrl).length;
 
     // Step 1: Prepare folder
     sendProgress('prepare', 'Preparazione cartella', `Cartella: ${characterDir}`, 0, totalTracks);
 
-    if (!existsSync(targetDir)) {
-      mkdirSync(targetDir, { recursive: true });
-    }
-
-    // Clear existing files
-    try {
-      const existing = readdirSync(targetDir);
-      const mkiFiles = existing.filter(f => f.endsWith('.MKI'));
-      if (mkiFiles.length > 0) {
-        sendProgress('prepare', 'Pulizia cartella', `Rimozione ${mkiFiles.length} file esistenti`, 0, totalTracks);
-        for (const file of mkiFiles) {
-          unlinkSync(join(targetDir, file));
-        }
-      }
-    } catch (e) {
-      console.error('Error clearing folder:', e);
+    const { dir: targetDir, removed } = prepareCharacterFolder(characterDir);
+    if (removed > 0) {
+      sendProgress('prepare', 'Pulizia cartella', `Rimozione ${removed} file esistenti`, 0, totalTracks);
     }
 
     // Step 2: Download and write each track
@@ -300,7 +279,7 @@ app.post('/api/sync/stream', async (req, res) => {
       if (!track.audioUrl) continue;
 
       trackNum++;
-      const filename = `CP${String(i + 1).padStart(2, '0')}.MKI`;
+      const filename = trackFileName(i);
       const destPath = join(targetDir, filename);
       const fileSize = track.fileSize ? `(${(track.fileSize / 1024).toFixed(0)} KB)` : '';
 
@@ -339,54 +318,6 @@ app.post('/api/sync/stream', async (req, res) => {
   res.end();
 });
 
-// Legacy sync endpoint (kept for compatibility)
-app.post('/api/sync/character', async (req, res) => {
-  const { characterDir, tracks } = req.body;
-
-  if (!isCharacterDir(characterDir) || !Array.isArray(tracks)) {
-    return res.status(400).json({ error: 'Invalid characterDir or tracks' });
-  }
-
-  if (!isDeviceConnected()) {
-    return res.status(400).json({ error: 'Faba not connected' });
-  }
-
-  const targetDir = join(FABA_MOUNT, characterDir);
-
-  if (!existsSync(targetDir)) {
-    mkdirSync(targetDir, { recursive: true });
-  }
-
-  try {
-    const existing = readdirSync(targetDir);
-    for (const file of existing) {
-      if (file.endsWith('.MKI')) {
-        unlinkSync(join(targetDir, file));
-      }
-    }
-  } catch (e) {
-    console.error('Error clearing folder:', e);
-  }
-
-  const results = [];
-  for (let i = 0; i < tracks.length; i++) {
-    const track = tracks[i];
-    if (!track.audioUrl) continue;
-
-    const filename = `CP${String(i + 1).padStart(2, '0')}.MKI`;
-    const destPath = join(targetDir, filename);
-
-    try {
-      await downloadFile(track.audioUrl, destPath);
-      results.push({ filename, success: true });
-    } catch (e) {
-      results.push({ filename, success: false, error: e.message });
-    }
-  }
-
-  res.json({ success: true, characterDir, results });
-});
-
 // Delete content from Faba
 app.delete('/api/sync/character/:folder', (req, res) => {
   const { folder } = req.params;
@@ -396,18 +327,12 @@ app.delete('/api/sync/character/:folder', (req, res) => {
   if (!isDeviceConnected()) {
     return res.status(400).json({ error: 'Faba not connected' });
   }
-  const targetDir = join(FABA_MOUNT, folder);
-
-  if (!existsSync(targetDir)) {
-    return res.status(404).json({ error: 'Folder not found' });
-  }
-
   try {
-    const files = readdirSync(targetDir);
-    for (const file of files) {
-      unlinkSync(join(targetDir, file));
+    const deleted = clearCharacterFolder(folder);
+    if (deleted === null) {
+      return res.status(404).json({ error: 'Folder not found' });
     }
-    res.json({ success: true, deleted: files.length });
+    res.json({ success: true, deleted });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

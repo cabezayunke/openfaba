@@ -56,41 +56,24 @@ describe('DELETE /api/sync/character/:folder', () => {
   });
 });
 
-describe('POST /api/sync/character', () => {
-  it.each([['../../victim'], ['../outside'], [''], [null], [123], [['K0128']]])(
-    'rejects characterDir %p',
-    async (characterDir) => {
-      const res = await api('post', '/api/sync/character').send({ characterDir, tracks: [] });
+describe('POST /api/sync/stream', () => {
+  const firstEvent = (res) => JSON.parse(res.text.split('\n\n')[0].replace(/^data: /, ''));
 
-      expect(res.status).toBe(400);
+  it.each([['../outside'], ['../../victim'], [''], [null], [123], [['K0128']]])(
+    'sends an error event and touches nothing for characterDir %p',
+    async (characterDir) => {
+      const res = await api('post', '/api/sync/stream').send({ characterDir, tracks: [] });
+
+      expect(firstEvent(res)).toMatchObject({ step: 'error', message: 'Invalid request' });
       expect(existsSync(join(root, 'outside'))).toBe(false);
       expect(readdirSync(victim)).toEqual(['precious.txt']);
     },
   );
 
-  it('rejects tracks that are not an array', async () => {
-    const res = await api('post', '/api/sync/character').send({ characterDir: 'K0128', tracks: 'x' });
-
-    expect(res.status).toBe(400);
-  });
-
-  it('accepts a valid folder and creates it on the device', async () => {
-    const res = await api('post', '/api/sync/character').send({ characterDir: 'K0200', tracks: [] });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, characterDir: 'K0200', results: [] });
-    expect(existsSync(join(mount, 'K0200'))).toBe(true);
-  });
-});
-
-describe('POST /api/sync/stream', () => {
-  const firstEvent = (res) => JSON.parse(res.text.split('\n\n')[0].replace(/^data: /, ''));
-
-  it('sends an error event and creates nothing for a traversal path', async () => {
-    const res = await api('post', '/api/sync/stream').send({ characterDir: '../outside', tracks: [] });
+  it('sends an error event when tracks is not an array', async () => {
+    const res = await api('post', '/api/sync/stream').send({ characterDir: 'K0128', tracks: 'x' });
 
     expect(firstEvent(res)).toMatchObject({ step: 'error', message: 'Invalid request' });
-    expect(existsSync(join(root, 'outside'))).toBe(false);
   });
 
   it('sends an error event when tracks is missing', async () => {
@@ -104,5 +87,13 @@ describe('POST /api/sync/stream', () => {
 
     expect(firstEvent(res)).toMatchObject({ step: 'prepare' });
     expect(existsSync(join(mount, 'K0300'))).toBe(true);
+  });
+});
+
+describe('the removed legacy endpoint', () => {
+  it('POST /api/sync/character no longer exists', async () => {
+    const res = await api('post', '/api/sync/character').send({ characterDir: 'K0128', tracks: [] });
+
+    expect(res.status).toBe(404);
   });
 });
