@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FABA Sync</title>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&family=Nunito:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -977,6 +977,17 @@
       await checkAuthStatus();
     }
 
+    // Values from the myFaba API and from device folder names are inserted into HTML,
+    // so escape them: a title like <img onerror=...> must render as text, not run.
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // A string argument for an inline onclick: JSON-quote it for JS, then escape it for the attribute.
+    function jsArg(value) {
+      return escapeHtml(JSON.stringify(String(value ?? '')));
+    }
+
     // Normalize characterDir: K128 -> K0128
     function normalizeCharDir(dir) {
       if (!dir) return dir;
@@ -1056,25 +1067,27 @@
           if (isPartial) syncLabel = 'Ri-sincronizza';
           else if (isSynced) syncLabel = 'Aggiorna';
 
+          const dirHtml = escapeHtml(normalizedDir);
+          const dirArg = jsArg(normalizedDir);
           return `
             <div class="content-item">
-              <img src="${char.daCharacterImage || char.characterImage || 'https://via.placeholder.com/80'}" alt="${title}">
-              <h3>${title}</h3>
+              <img src="${escapeHtml(char.daCharacterImage || char.characterImage || 'https://via.placeholder.com/80')}" alt="${escapeHtml(title)}">
+              <h3>${escapeHtml(title)}</h3>
               <div class="meta">
-                ${normalizedDir}${trackCount ? ` &middot; ${trackCount} tracce` : ''}
+                ${dirHtml}${trackCount ? ` &middot; ${trackCount} tracce` : ''}
               </div>
               ${badgeHtml}
-              ${trackCount > 0 ? `<div class="mini-player" id="player-${normalizedDir}">
-                <button class="btn-play" onclick="togglePlay('${normalizedDir}')">&#9654;</button>
-                <span class="player-track-name" id="player-track-${normalizedDir}">Traccia 1/${trackCount}</span>
-                <button class="btn-player-nav" onclick="prevTrack('${normalizedDir}')">&lsaquo;</button>
-                <button class="btn-player-nav" onclick="nextTrack('${normalizedDir}')">&rsaquo;</button>
+              ${trackCount > 0 ? `<div class="mini-player" id="player-${dirHtml}">
+                <button class="btn-play" onclick="togglePlay(${dirArg})">&#9654;</button>
+                <span class="player-track-name" id="player-track-${dirHtml}">Traccia 1/${trackCount}</span>
+                <button class="btn-player-nav" onclick="prevTrack(${dirArg})">&lsaquo;</button>
+                <button class="btn-player-nav" onclick="nextTrack(${dirArg})">&rsaquo;</button>
               </div>` : ''}
               <div class="actions">
-                <button class="${isPartial ? 'btn-warning' : 'btn-sync'}" onclick="syncCharacter('${char.id}', '${normalizedDir}', '${title.replace(/'/g, "\\'")}')">
+                <button class="${isPartial ? 'btn-warning' : 'btn-sync'}" onclick="syncCharacter(${jsArg(char.id)}, ${dirArg}, ${jsArg(title)})">
                   ${syncLabel}
                 </button>
-                ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter('${normalizedDir}')">Elimina</button>` : ''}
+                ${isSynced ? `<button class="btn-danger" onclick="deleteCharacter(${dirArg})">Elimina</button>` : ''}
               </div>
             </div>
           `;
@@ -1374,13 +1387,13 @@
       foldersDiv.innerHTML = sortedContents.map(f => {
         const char = characterMap[f.folder];
         const name = char ? char.title : f.folder;
-        const img = char?.image ? `<img src="${char.image}" class="faba-folder-img">` : '';
+        const img = char?.image ? `<img src="${escapeHtml(char.image)}" class="faba-folder-img">` : '';
         return `
           <div class="faba-folder">
             ${img}
-            <span class="faba-folder-name">${name}</span>
-            <span class="track-count">${f.trackCount} tracce</span>
-            <button class="faba-folder-delete" onclick="deleteCharacter('${f.folder}')" title="Elimina dal dispositivo">&times;</button>
+            <span class="faba-folder-name">${escapeHtml(name)}</span>
+            <span class="track-count">${escapeHtml(f.trackCount)} tracce</span>
+            <button class="faba-folder-delete" onclick="deleteCharacter(${jsArg(f.folder)})" title="Elimina dal dispositivo">&times;</button>
           </div>
         `;
       }).join('');

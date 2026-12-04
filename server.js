@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, mkdirSync, createWriteStream, readdirSync, unlinkSync, statSync, readFileSync, writeFileSync, realpathSync } from 'fs';
 import https from 'https';
+import { execFile } from 'child_process';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -417,9 +418,8 @@ app.delete('/api/sync/character/:folder', (req, res) => {
 
 // Eject Faba (Mac only)
 app.post('/api/faba/eject', (_req, res) => {
-  const { exec } = require('child_process');
-
-  exec(`diskutil unmount "/Volumes/FABA-BOX"`, (error, stdout) => {
+  // `require` does not exist in an ES module, so this endpoint always threw before.
+  execFile('diskutil', ['unmount', '/Volumes/FABA-BOX'], (error, stdout) => {
     if (error) {
       res.status(500).json({ error: error.message });
     } else {
