@@ -10,12 +10,20 @@ import { homedir } from 'os';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+const PORT = process.env.PORT || 3333;
+const HOST = '127.0.0.1';
+const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map(host => `http://${host}`));
+
 const app = express();
+// The page and the API share one origin, so no CORS headers: other websites must not call this API.
+// Host blocks DNS rebinding (a website pointing its own domain at 127.0.0.1);
+// Origin blocks cross-site form posts, which browsers send without a preflight.
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  const { host, origin } = req.headers;
+  if (!ALLOWED_HOSTS.has(host) || (origin && !ALLOWED_ORIGINS.has(origin))) {
+    return res.status(403).send('Forbidden');
+  }
   next();
 });
 app.use(express.json());
@@ -422,8 +430,7 @@ app.post('/api/faba/eject', (req, res) => {
   });
 });
 
-const PORT = process.env.PORT || 3333;
-app.listen(PORT, () => {
+app.listen(PORT, HOST, () => {
   console.log(`
   ╔═══════════════════════════════════════╗
   ║         FABA Sync - Web App           ║
