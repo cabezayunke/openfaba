@@ -475,6 +475,13 @@ input:focus {
   font-size: 0.82rem;
 }
 
+.faba-folder-language {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+
 .faba-folder .track-count {
   background: var(--lavender-soft);
   color: var(--lavender);
